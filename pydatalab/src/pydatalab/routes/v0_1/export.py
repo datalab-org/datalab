@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, make_response, request, send_file
 from flask_login import current_user
+from werkzeug.exceptions import BadRequest, Conflict, NotFound
 
 from pydatalab.config import CONFIG
 from pydatalab.export import create_eln_file
@@ -228,15 +229,10 @@ def start_collection_export(collection_id: str):
         {"collection_id": collection_id, **get_default_permissions(user_only=False)}
     )
     if not collection_with_perms:
-        return jsonify(
-            {
-                "status": "error",
-                "message": (
-                    f"Collection {_quote_ids([collection_id])} was not found, "
-                    "or you do not have access to it."
-                ),
-            }
-        ), 404
+        raise NotFound(
+            f"Collection {_quote_ids([collection_id])} was not found, "
+            "or you do not have access to it."
+        )
 
     task_id = str(uuid.uuid4())
 
@@ -277,7 +273,7 @@ def get_export_status(task_id: str):
     )
 
     if not task:
-        return jsonify({"status": "error", "message": "Export task not found"}), 404
+        raise NotFound("Export task not found")
 
     response = {
         "status": task["status"],
@@ -355,12 +351,10 @@ def download_export(task_id: str):
     )
 
     if not task:
-        return jsonify({"status": "error", "message": "Export task not found"}), 404
+        raise NotFound("Export task not found")
 
     if task["status"] != TaskStatus.READY:
-        return jsonify(
-            {"status": "error", "message": f"Export is not ready. Current status: {task['status']}"}
-        ), 400
+        raise Conflict(f"Export is not ready. Current status: {task['status']}")
 
     spec = task.get("spec", {})
     file_path = spec.get("file_path")
@@ -369,7 +363,7 @@ def download_export(task_id: str):
         or not _is_export_path_safe(file_path, task_id)
         or not os.path.exists(file_path)
     ):
-        return jsonify({"status": "error", "message": "Export file not found"}), 404
+        raise NotFound("Export file not found")
 
     filename = f"{spec.get('collection_id') or spec.get('item_id')}.eln.zip"
 
@@ -384,14 +378,9 @@ def start_item_export(item_id: str):
         {"item_id": item_id, **get_default_permissions(user_only=False)}
     )
     if not item_data:
-        return jsonify(
-            {
-                "status": "error",
-                "message": (
-                    f"Item {_quote_ids([item_id])} was not found, or you do not have access to it."
-                ),
-            }
-        ), 404
+        raise NotFound(
+            f"Item {_quote_ids([item_id])} was not found, or you do not have access to it."
+        )
 
     task_id = str(uuid.uuid4())
 
@@ -404,18 +393,11 @@ def start_item_export(item_id: str):
     if request_data.get("include_related"):
         related_item_ids = request_data.get("related_item_ids", [])
         if not related_item_ids:
-            return jsonify(
-                {
-                    "status": "error",
-                    "message": "related_item_ids required when include_related is true",
-                }
-            ), 400
+            raise BadRequest("related_item_ids required when include_related is true")
         if not isinstance(related_item_ids, list) or not all(
             isinstance(related_id, str) for related_id in related_item_ids
         ):
-            return jsonify(
-                {"status": "error", "message": "related_item_ids must be a list of item IDs"}
-            ), 400
+            raise BadRequest("related_item_ids must be a list of item IDs")
 
         # Check that every related item is readable by the user before the job is queued.
         # Refuse the whole export if any are missing or unreadable, naming them without
@@ -436,15 +418,10 @@ def start_item_export(item_id: str):
             related_id for related_id in related_item_ids if related_id not in readable_ids
         ]
         if refused_ids:
-            return jsonify(
-                {
-                    "status": "error",
-                    "message": (
-                        "Some related items were not found, or you do not have access to them: "
-                        f"{_quote_ids(refused_ids)}."
-                    ),
-                }
-            ), 404
+            raise NotFound(
+                "Some related items were not found, or you do not have access to them: "
+                f"{_quote_ids(refused_ids)}."
+            )
 
         export_type = "graph"
 
