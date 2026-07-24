@@ -5,6 +5,7 @@ from bson.errors import InvalidId
 from flask import Blueprint, jsonify, request, send_from_directory
 from flask_login import current_user
 from pymongo import ReturnDocument
+from werkzeug.exceptions import BadRequest
 from werkzeug.utils import secure_filename
 
 import pydatalab.mongo
@@ -212,12 +213,8 @@ def delete_file_from_sample():
     )
 
     if not updated_file_entry:
-        return (
-            jsonify(
-                status="error",
-                message=f"{item_id} {file_id} delete failed. Something went wrong with the db call to remove sample from file",
-            ),
-            400,
+        raise BadRequest(
+            f"{item_id} {file_id} delete failed. Something went wrong with the db call to remove sample from file"
         )
 
     return (
