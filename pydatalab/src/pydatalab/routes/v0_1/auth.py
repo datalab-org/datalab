@@ -18,7 +18,7 @@ from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized, oaut
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
 from pymongo.errors import DuplicateKeyError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Unauthorized
 
 from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
@@ -1377,8 +1377,8 @@ def get_authenticated_user_info():
         current_user_response = current_user.person.model_dump(mode="json")
         current_user_response["role"] = current_user.role.value
         return jsonify(current_user_response), 200
-    else:
-        return jsonify({"status": "failure", "message": "User must be authenticated."}), 401
+
+    raise Unauthorized("User must be authenticated.")
 
 
 @AUTH.route("/api-keys", methods=["POST"])
@@ -1457,6 +1457,7 @@ def delete_api_key(api_id):
     if not doc:
         raise NotFound(description="API key not found.")
     result = flask_mongo.db.api_keys.delete_one({"_id": ObjectId(api_id)})
+
     if result.deleted_count == 1:
         return Response("", status=204)
     else:
