@@ -18,6 +18,12 @@ These can be provided as either:
     - an `.env` file in the directory from which `pydatalab` is launched (NB: here, the `FLASK_` prefix is not required, but any options present in the pydatalab config must still have the `PYDATALAB_` prefix).
     - In production Docker Compose, `pydatalab/.env` is loaded when the API container starts
       and is excluded from the image.
+      Its values therefore arrive as process environment variables rather than as a `.env` file, so
+      only the `FLASK_`- and `PYDATALAB_`-prefixed options, plus the documented unprefixed secrets
+      (`MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`, the `*_OAUTH_CLIENT_ID`/`*_OAUTH_CLIENT_SECRET`
+      pairs, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`), are picked up by the server.
+      Any other Flask setting must be given with the `FLASK_` prefix (e.g., `FLASK_SOME_SETTING`).
+      Plugins that read their settings from the environment (`os.environ`) receive every value in the file.
 3. Web app configuration, such as the URL of the relevant *datalab* API and branding (logo URLs, external homepage links).
     - These are typically provided as a `.env` file in the directory from which the webapp is built/served.
     - In the production Docker image they are instead read from the container's environment each time it starts, so changing them only requires recreating the container, not rebuilding the image. They are written to a `config.js` that is served publicly, so must never contain secrets.
