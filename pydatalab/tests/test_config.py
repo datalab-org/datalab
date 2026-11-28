@@ -121,6 +121,45 @@ def test_env_var_flask_config_override(secret_key, tmp_path):
         assert "DATALAB_UNRELATED_CONFIG" not in app.config
 
 
+def test_runtime_env_vars_enable_integrations_without_env_file(monkeypatch, tmp_path):
+    """Integration secrets given only as process environment variables (as in Docker,
+    where `pydatalab/.env` is injected at runtime rather than baked into the image)
+    should reach the Flask config and enable the corresponding feature flags.
+    """
+    from pydatalab.feature_flags import (
+        FEATURE_FLAGS,
+        RUNTIME_CONFIG_ENV_VARS,
+        AIIntegrations,
+        AuthMechanisms,
+    )
+    from pydatalab.main import create_app
+
+    # FEATURE_FLAGS is a global singleton, so start from clean flags and restore after
+    monkeypatch.setattr(FEATURE_FLAGS, "auth_mechanisms", AuthMechanisms())
+    monkeypatch.setattr(FEATURE_FLAGS, "ai_integrations", AIIntegrations())
+
+    for key in RUNTIME_CONFIG_ENV_VARS:
+        monkeypatch.delenv(key, raising=False)
+
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_ID", "runtime-github-id")
+    monkeypatch.setenv("GITHUB_OAUTH_CLIENT_SECRET", "runtime-github-secret")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "runtime-anthropic-key")
+
+    empty_env_file = tmp_path / ".env"
+    empty_env_file.write_text("")
+    app = create_app(env_file=empty_env_file)
+
+    assert app.config["GITHUB_OAUTH_CLIENT_ID"] == "runtime-github-id"
+    assert app.config["GITHUB_OAUTH_CLIENT_SECRET"] == "runtime-github-secret"  # noqa: S105
+    assert app.config["ANTHROPIC_API_KEY"] == "runtime-anthropic-key"
+    assert FEATURE_FLAGS.auth_mechanisms.github is True
+    assert FEATURE_FLAGS.ai_integrations.anthropic is True
+
+    # Integrations with only some (or none) of their variables set stay disabled
+    assert FEATURE_FLAGS.auth_mechanisms.orcid is False
+    assert FEATURE_FLAGS.ai_integrations.openai is False
+
+
 def test_validators():
     from pydatalab.config import ServerConfig
 
