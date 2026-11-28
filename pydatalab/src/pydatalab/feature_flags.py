@@ -148,25 +148,22 @@ def check_feature_flags(app):
             "No email auth SMTP settings provided, email registration will not be enabled."
         )
     else:
-        mail_password_env_var, mail_default_sender_env_var = _MAIL_CONFIG_ENV_VARS
         FEATURE_FLAGS.email_notifications = True
-        if app.config["MAIL_SERVER"] and not app.config.get(mail_password_env_var):
+        if app.config["MAIL_SERVER"] and not app.config.get("MAIL_PASSWORD"):
             LOGGER.critical(
-                "CONFIG.EMAIL_AUTH_SMTP_SETTINGS.MAIL_SERVER was set to '%s' but no `%s` was provided. "
-                "This can be passed in a `.env` file (as `%s`) or as an environment variable.",
+                "CONFIG.EMAIL_AUTH_SMTP_SETTINGS.MAIL_SERVER was set to '%s' but no `MAIL_PASSWORD` was provided, "
+                "so email notifications and email login will be disabled. "
+                "`MAIL_PASSWORD` can be passed in a `.env` file or as an environment variable "
+                "(if the server needs no authentication, leave `MAIL_USERNAME` empty and set a placeholder).",
                 app.config["MAIL_SERVER"],
-                mail_password_env_var,
-                mail_password_env_var,
             )
             FEATURE_FLAGS.email_notifications = False
-        if not app.config[mail_default_sender_env_var]:
+        if not app.config["MAIL_DEFAULT_SENDER"]:
             LOGGER.critical(
-                "CONFIG.EMAIL_AUTH_SMTP_SETTINGS.%s is not set in the config. "
-                "Email authentication may not work correctly."
-                "This can be set in the config above or equivalently via `%s` in a `.env` file, "
-                "or as an environment variable.",
-                mail_default_sender_env_var,
-                mail_default_sender_env_var,
+                "CONFIG.EMAIL_AUTH_SMTP_SETTINGS.MAIL_DEFAULT_SENDER is not set, "
+                "so email notifications and email login will be disabled. "
+                "It can be set in the config above, or via `MAIL_DEFAULT_SENDER` in a `.env` file "
+                "or as an environment variable."
             )
             FEATURE_FLAGS.email_notifications = False
 
