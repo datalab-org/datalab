@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 # Pinned, as each new uv release would otherwise invalidate the cached layers below it,
 # including the dependency install
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv_image
@@ -56,21 +58,22 @@ COPY ./pydatalab/uv.lock .
 
 
 # plugins.toml lives at the repo root; copy it one level above WORKDIR so that
-# `invoke dev.install` finds it via `<tasks.py>/../plugins.toml` (i.e. /plugins.toml),
-# and copy plugin source trees to /pydatalab/plugins/ so that relative paths in
-# plugins.toml (resolved relative to plugins.toml itself) point at real files.
+# `invoke dev.install` finds it via `<tasks.py>/../plugins.toml` (i.e. /plugins.toml).
 COPY ./plugins.tom[l] /plugins.toml
-COPY ./pydatalab/plugins/ /pydatalab/plugins/
 
-# Install the base datalab venv with dev dependencies (to include invoke)
-# then run the datalab custom install script to pick up any plugins and install
-# them in the base venv
-RUN uv sync --extra server --locked && uv run invoke dev.install --no-dev
+# Install the base datalab venv with dev dependencies (to include invoke), then
+# mount local plugin directories only while installing them. This prevents complete
+# plugin checkouts, which may contain unrelated local files or secrets, from being
+# stored in image layers. A non-editable install keeps the plugins usable after the
+# temporary mount disappears. BuildKit discards writes to it after this layer.
+RUN --mount=type=bind,source=./pydatalab/plugins,target=/pydatalab/plugins,rw \
+    uv sync --extra server --locked && \
+    UV_NO_EDITABLE=true uv run invoke dev.install --no-dev
 
 WORKDIR /app
 
 # Install the local version of the package and mount the repository data to get version info
-COPY ./pydatalab/ ./
+COPY --exclude=plugins ./pydatalab/ ./
 RUN git config --global --add safe.directory /
 
 # Install in editable mode so the development image can use source changes without reinstalling the package.
