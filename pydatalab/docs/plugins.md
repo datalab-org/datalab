@@ -57,7 +57,7 @@ datalab-app-plugin-insitu = { git = "https://github.com/datalab-org/datalab-app-
 my-local-plugin = { path = "pydatalab/plugins/my-local-plugin" }
 ```
 
-Paths are resolved relative to `plugins.toml`. Native installations may use a checkout elsewhere on the host, such as `../my-local-plugin`. Docker builds can only use local plugins placed under `pydatalab/plugins/`. Prefer a Git source pinned to a reviewed tag or commit for production. Place a private plugin under `pydatalab/plugins/` when it must be bundled from a local checkout.
+Paths are resolved relative to `plugins.toml`. Native installations, where datalab runs directly on the host rather than in Docker, may use a checkout elsewhere, such as `../my-local-plugin`. Docker builds can only use local plugins placed under `pydatalab/plugins/`. Prefer a Git source pinned to a reviewed tag or commit for production. Place a private plugin under `pydatalab/plugins/` when it must be bundled from a local checkout.
 
 To install *datalab* together with the declared plugins:
 

@@ -140,7 +140,7 @@ cd pydatalab
 uv run invoke dev.install
 ```
 
-This merges `plugins.toml` into a working copy of `pyproject.toml` under `./build/`, re-locks dependencies, installs everything into the currently active *datalab* virtual environment, and collects any custom Vue panels when the webapp source is present. No separate panel collection command is required. The same task is used by Docker builds and can be wired into the Ansible deployment role. For Docker, place local plugin checkouts under `pydatalab/plugins/` or use a Git source pinned to a reviewed tag or commit. Native installations may use any path relative to `plugins.toml`. Rebuild the API and webapp images after changing `plugins.toml` or a local plugin.
+This merges `plugins.toml` into a working copy of `pyproject.toml` under `./build/`, re-locks dependencies, installs everything into the currently active *datalab* virtual environment, and collects any custom Vue panels when the webapp source is present. No separate panel collection command is required. The same task is used by Docker builds and can be wired into the Ansible deployment role. For Docker, place local plugin checkouts under `pydatalab/plugins/` or use a Git source pinned to a reviewed tag or commit. Native installations, where datalab runs directly on the host rather than in Docker, may use any path relative to `plugins.toml`. Rebuild the API and webapp images after changing `plugins.toml` or a local plugin.
 
 See the [plugins documentation](plugins.md) for the `plugins.toml` format and a full description of the install procedure.
 
