@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import os
 
 from bson import ObjectId
@@ -51,7 +52,18 @@ def get_file(file_id: str, filename: str):
         )
 
     path = os.path.join(CONFIG.FILE_DIRECTORY, secure_filename(file_id))
-    return send_from_directory(path, filename)
+    response = send_from_directory(path, filename)
+
+    # Uploaded files are untrusted but share an origin with the API, so scripts in them
+    # must not be able to run with the session of the user who opens them.
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    # PDFs are shown in an iframe by the media block, and Chrome's PDF viewer is not
+    # expected to load in a sandbox. `nosniff` stops other files named `.pdf` from being
+    # treated as HTML.
+    if response.mimetype != "application/pdf":
+        response.headers["Content-Security-Policy"] = "sandbox"
+
+    return response
 
 
 @FILES.route("/upload-file/", methods=["POST"])
