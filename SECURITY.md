@@ -134,6 +134,7 @@ Practices in place in this repository today:
 - The Flask `SECRET_KEY` is checked for sufficient entropy at startup; the server refuses to run with a weak or absent key unless an explicit insecure-override environment variable is set.
 - Cross-origin access is split by credential type: the public API is readable from any origin using an explicit `DATALAB-API-KEY` header, while cookie-authenticated sessions are restricted to configured first-party origins.
 - Uploaded filenames are sanitised before being written to disk.
+- Uploaded files are served with `X-Content-Type-Options: nosniff` and, other than PDFs, `Content-Security-Policy: sandbox`, so that scripts in them cannot run with the session of the user who opens them. Reverse proxies must not remove or replace these headers.
 - User-supplied SVG and Markdown are sanitised with DOMPurify before rendering.
 
 **Release integrity**
