@@ -502,6 +502,112 @@ def test_start_item_export_with_related_items(
     database.items.delete_one({"item_id": related_item["item_id"]})
 
 
+@pytest.fixture
+def related_export_items(database, user_id, another_user_id, group_id):
+    """Items owned by different users, for checking related-item exports.
+
+    `another_user_id` owns the root item, and `user_id` owns the others. One of those
+    is shared with a group that both users are in, and one is private.
+    """
+    items = {
+        "root": {"item_id": "export_root_other_user", "creator_ids": [another_user_id]},
+        "shared": {
+            "item_id": "export_related_group_shared",
+            "creator_ids": [user_id],
+            "group_ids": [group_id],
+        },
+        "private": {"item_id": "export_related_private", "creator_ids": [user_id]},
+    }
+    item_ids = [item["item_id"] for item in items.values()]
+    try:
+        # Each needs its own refcode, as refcodes have a unique index
+        database.items.insert_many(
+            [
+                {
+                    **item,
+                    "refcode": f"test:{item['item_id']}",
+                    "type": "samples",
+                    "relationships": [],
+                }
+                for item in items.values()
+            ]
+        )
+        yield {name: item["item_id"] for name, item in items.items()}
+    finally:
+        # Also clean up if inserting failed part of the way through
+        database.items.delete_many({"item_id": {"$in": item_ids}})
+
+
+def _export_related(client, root_id, related_item_ids):
+    return client.post(
+        f"/items/{root_id}/export",
+        json={"include_related": True, "related_item_ids": related_item_ids},
+    )
+
+
+def test_item_export_refuses_unreadable_related_items(
+    another_client, related_export_items, mock_scheduler, database
+):
+    root_id = related_export_items["root"]
+    tasks_before = database.tasks.count_documents({})
+
+    for related_item_ids in (
+        [related_export_items["private"]],
+        # One readable and one unreadable item is still refused as a whole
+        [related_export_items["shared"], related_export_items["private"]],
+    ):
+        response = _export_related(another_client, root_id, related_item_ids)
+        assert response.status_code == 404
+        assert response.json["message"] == "Item not found"
+
+    # Nothing was queued or recorded for the refused exports
+    assert not mock_scheduler.add_job.called
+    assert database.tasks.count_documents({}) == tasks_before
+
+
+def test_item_export_unreadable_and_missing_related_items_look_the_same(
+    another_client, related_export_items, mock_scheduler
+):
+    root_id = related_export_items["root"]
+
+    private = _export_related(another_client, root_id, [related_export_items["private"]])
+    missing = _export_related(another_client, root_id, ["export_related_does_not_exist"])
+    missing_root = _export_related(
+        another_client, "export_root_does_not_exist", [related_export_items["shared"]]
+    )
+
+    assert private.status_code == missing.status_code == missing_root.status_code == 404
+    assert private.json == missing.json == missing_root.json
+
+
+def test_item_export_allows_related_items_shared_with_a_group(
+    another_client, related_export_items, mock_scheduler, database
+):
+    root_id = related_export_items["root"]
+    shared_id = related_export_items["shared"]
+
+    # Duplicates are dropped before the export is queued
+    response = _export_related(another_client, root_id, [shared_id, shared_id])
+    assert response.status_code == 202
+
+    task_id = response.json["task_id"]
+    assert database.tasks.find_one({"task_id": task_id})["spec"]["export_type"] == "graph"
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [shared_id]
+
+    database.tasks.delete_one({"task_id": task_id})
+
+
+@pytest.mark.parametrize(
+    "related_item_ids", ["export_related_group_shared", [["nested"]], [{"$ne": None}], [1]]
+)
+def test_item_export_rejects_malformed_related_item_ids(
+    another_client, related_export_items, mock_scheduler, related_item_ids
+):
+    response = _export_related(another_client, related_export_items["root"], related_item_ids)
+    assert response.status_code == 400
+    assert not mock_scheduler.add_job.called
+
+
 @pytest.fixture(autouse=True)
 def _set_export_app(app):
     """Ensure the module-level _app reference is set for background export tasks."""
