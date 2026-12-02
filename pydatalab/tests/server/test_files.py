@@ -316,3 +316,50 @@ def test_upload_identical_file(client, default_filepath, insert_default_sample, 
             },
         )
     assert response.status_code == 304
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+def test_create_item_cannot_attach_other_users_file(
+    client, another_client, database, default_filepath, batch
+):
+    """Attaching a file to an item grants access to it, so files cannot be attached
+    by ID when creating an item, only via the file routes."""
+    item_id = f"file-owner-sample-{batch}"
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": item_id})
+    assert response.status_code == 201
+
+    filename = "private_file.txt"
+    with open(default_filepath, "rb") as f:
+        response = client.post(
+            "/upload-file/",
+            buffered=True,
+            content_type="multipart/form-data",
+            data={
+                "item_id": item_id,
+                "file": [(f, filename)],
+                "type": "application/octet-stream",
+                "replace_file": "null",
+                "relativePath": "null",
+            },
+        )
+    assert response.status_code == 201
+    file_id = response.json["file_id"]
+
+    response = another_client.get(f"/files/{file_id}/{filename}")
+    assert response.status_code == 401
+
+    other_item_id = f"file-taker-sample-{batch}"
+    sample = {"type": "samples", "item_id": other_item_id, "file_ObjectIds": [file_id]}
+    if batch:
+        response = another_client.post("/new-samples/", json={"new_sample_datas": [sample]})
+        assert response.status_code == 207, response.json
+    else:
+        response = another_client.post("/new-sample/", json=sample)
+        assert response.status_code == 201, response.json
+
+    stored_item = database.items.find_one({"item_id": other_item_id})
+    assert not stored_item.get("file_ObjectIds")
+
+    response = another_client.get(f"/files/{file_id}/{filename}")
+    assert response.status_code == 401
+    response.close()

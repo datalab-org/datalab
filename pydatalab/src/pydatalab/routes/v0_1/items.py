@@ -665,6 +665,10 @@ def _create_sample(
 
     new_sample = sample_dict.copy()
 
+    # Strip several keys that we do not want to be stored here
+    for field in ("blocks_obj", "display_order", "blocks", "file_ObjectIds", "files"):
+        new_sample.pop(field, None)
+
     if type_ in ACCESSIBLE_TYPES:
         # starting_materials and equipment are open to all in the deploment at this point,
         # so no creators are assigned
