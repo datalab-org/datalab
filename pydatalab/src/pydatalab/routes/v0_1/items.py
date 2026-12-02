@@ -653,6 +653,10 @@ def _create_sample(
     new_sample = sample_dict.copy()
     _check_incoming_block_types(new_sample.get("blocks_obj") or {}, type_)
 
+    # Strip several keys that we do not want to be stored here
+    for field in ("blocks_obj", "display_order", "blocks", "file_ObjectIds", "files"):
+        new_sample.pop(field, None)
+
     if type_ in INVENTORY_TYPES:
         # starting_materials and equipment are open to all in the deployment (or to the
         # groups they are restricted to, set below), so no creators are assigned

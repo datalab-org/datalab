@@ -467,6 +467,56 @@ def test_item_type_block_allow_list_is_enforced_for_new_blocks(
     assert response.status_code == 200, response.json
 
 
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+def test_create_item_ignores_blocks(client, database, batch):
+    """New items start without blocks: blocks sent when creating an item are not stored,
+    so that, e.g., Bokeh plots (which can contain JavaScript) only come from block code.
+    """
+    item_id = f"create-item-ignores-blocks-{batch}"
+    block_id = "generatedblock"
+    sample = {
+        "item_id": item_id,
+        "type": "samples",
+        "display_order": [block_id],
+        "blocks_obj": {
+            block_id: {
+                "blocktype": "comment",
+                "block_id": block_id,
+                "item_id": item_id,
+                "freeform_comment": "keep me",
+                "metadata": {"keep": "me"},
+                "bokeh_plot_data": {"doc": "from the client"},
+                "b64_encoded_image": {"file": "from the client"},
+            }
+        },
+    }
+
+    if batch:
+        response = client.post("/new-samples/", json={"new_sample_datas": [sample]})
+        assert response.status_code == 207, response.json
+    else:
+        response = client.post("/new-sample/", json=sample)
+        assert response.status_code == 201, response.json
+
+    stored_item = database.items.find_one({"item_id": item_id})
+    version = database.item_versions.find_one({"refcode": stored_item["refcode"]})
+    response = client.get(f"/get-item-data/{item_id}")
+    assert response.status_code == 200, response.json
+
+    for item in (stored_item, version["data"], response.json["item_data"]):
+        assert not item.get("blocks_obj")
+        assert not item.get("display_order")
+    assert database.blocks.count_documents({"block_id": block_id}) == 0
+
+    # Blocks can still be added afterwards in the usual way
+    response = client.post(
+        "/add-data-block/", json={"block_type": "comment", "item_id": item_id, "index": 0}
+    )
+    assert response.status_code == 200, response.json
+    response = client.get(f"/get-item-data/{item_id}")
+    assert len(response.json["item_data"]["blocks_obj"]) == 1
+
+
 def test_unknown_item_block_types_warn_and_are_ignored(monkeypatch):
     from pydatalab.apps import warn_for_unknown_block_types
     from pydatalab.config import CONFIG, ItemTypeAllowListEntry
