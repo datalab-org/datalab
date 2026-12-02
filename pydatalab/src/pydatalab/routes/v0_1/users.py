@@ -6,11 +6,11 @@ from datetime import timezone as tz
 from bson import ObjectId
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
-from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Unauthorized
 
 from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
-from pydatalab.models.people import AccountStatus, DisplayName, EmailStr, Person
+from pydatalab.models.people import AccountStatus, DisplayName, EmailStr, IdentityType, Person
 from pydatalab.mongo import (
     USERS_FTS_FIELDS,
     build_search_pipeline,
@@ -18,7 +18,12 @@ from pydatalab.mongo import (
     gravatar_hash_for,
 )
 from pydatalab.permissions import active_users_or_get_only
-from pydatalab.routes.v0_1.auth import _generate_and_store_token, _send_magic_link_email
+from pydatalab.routes.v0_1.auth import (
+    _generate_and_store_token,
+    _release_unverified_email_claims,
+    _send_magic_link_email,
+    find_user_with_identity,
+)
 
 USERS = Blueprint("users", __name__)
 
@@ -80,6 +85,14 @@ def save_user(user_id):
 
     trigger_email_verification = False
     if update.get("contact_email"):
+        # An email that has been verified by another account cannot be claimed; any
+        # unverified claims on it by other accounts are released, as they carry no
+        # proof of ownership and would otherwise block this one
+        owner = find_user_with_identity(contact_email, IdentityType.EMAIL, verified_only=True)
+        if owner is not None and str(owner.immutable_id) != user_id:
+            raise Conflict("This email address is already in use by another account.")
+        _release_unverified_email_claims(contact_email, keep_user_id=user_id)
+
         # Check if this email identity already exists for this user
         existing_email_identity = False
         if update.get("contact_email") is not None:
@@ -116,6 +129,7 @@ def save_user(user_id):
             token = _generate_and_store_token(
                 email=contact_email,
                 intent="verify",
+                user_id=user_id,
             )
             try:
                 _send_magic_link_email(
