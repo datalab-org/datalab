@@ -154,6 +154,9 @@ The email addresses that are allowed to sign up can be restricted by domain/subd
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
 This hides email authentication from the advertised authentication mechanisms and rejects direct requests to generate or consume magic links.
 
+When a user adds a contact email to their profile, a verification link is sent to that address, which should be opened while signed in to the same account.
+Once verified, the address can also be used to sign in to that account with a magic link.
+
 ### OAuth2
 
 OAuth2 allows users to log in using their existing accounts with third-party providers, without the need for a password.
