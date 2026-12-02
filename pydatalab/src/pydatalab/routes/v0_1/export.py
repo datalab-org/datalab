@@ -377,6 +377,31 @@ def start_item_export(item_id: str):
                     "message": "related_item_ids required when include_related is true",
                 }
             ), 400
+        if not isinstance(related_item_ids, list) or not all(
+            isinstance(related_id, str) for related_id in related_item_ids
+        ):
+            return jsonify(
+                {"status": "error", "message": "related_item_ids must be a list of item IDs"}
+            ), 400
+
+        # Check that every related item is readable by the user before the job is queued.
+        # Refuse the whole export if any are missing or unreadable, with the same
+        # response as an unreadable root item, so that this cannot be used to tell
+        # whether a private item exists.
+        related_item_ids = list(dict.fromkeys(related_item_ids))
+        readable_ids = {
+            doc["item_id"]
+            for doc in flask_mongo.db.items.find(
+                {
+                    "item_id": {"$in": related_item_ids},
+                    **get_default_permissions(user_only=False),
+                },
+                projection={"item_id": 1},
+            )
+        }
+        if readable_ids != set(related_item_ids):
+            return jsonify({"status": "error", "message": "Item not found"}), 404
+
         export_type = "graph"
 
     export_task = Task(
