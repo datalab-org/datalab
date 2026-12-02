@@ -2,7 +2,8 @@ import datetime
 import hashlib
 import os
 import pathlib
-import re
+import posixpath
+import shlex
 import shutil
 import subprocess
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 from bson.objectid import ObjectId
 from pymongo import ReturnDocument
 from werkzeug.datastructures import FileStorage
+from werkzeug.exceptions import BadRequest, NotFound
 from werkzeug.utils import secure_filename
 
 from pydatalab.config import CONFIG, RemoteFilesystem
@@ -78,23 +80,56 @@ def compute_file_hashes_and_sizes(
     return ({"md5": md5.hexdigest(), "sha256": sha256.hexdigest()}, size)
 
 
-def _escape_spaces_scp_path(remote_path: str) -> str:
-    r"""Takes a remote path prefixed by 'ssh://' and encloses
-    the filename in quotes and escapes spaces to allow for
-    scp'ing of files with spaces in the name, e.g., "ssh://hostname:/path to file"
-    becomes 'ssh://hostname:"/path\ to\ file"'.
+def _split_ssh_path(remote_path: str) -> tuple[str, str]:
+    r"""Split a remote path of the form `ssh://hostname:/path/to/file` into
+    its hostname and path components.
 
-    Leaves paths without spaces unaltered.
+    Spaces escaped as `\ ` (as produced by the directory listing in
+    `pydatalab.remote_filesystems._fix_tree_paths`) are unescaped, as the path
+    is never passed through a local shell.
 
     """
-    protocol, host, path = remote_path.split(":")
-    if " " not in path:
-        return remote_path
+    host_and_path = remote_path.removeprefix("ssh://")
+    hostname, path = host_and_path.split(":", 1)
+    return hostname, path.replace(r"\ ", " ")
 
-    # Escape all spaces, but make sure not to double-escape
-    path = path.replace(r"\ ", " ").replace(" ", r"\ ")
 
-    return f'{protocol}:{host}:"{path}"'
+def _validate_remote_relative_path(relative_path: str) -> str:
+    """Check that a path relative to a configured remote filesystem cannot
+    escape that filesystem, i.e., it is not absolute and contains no `..`
+    components.
+
+    Args:
+        relative_path: The path relative to the remote filesystem root.
+
+    Returns:
+        The normalised relative path.
+
+    Raises:
+        BadRequest: If the path is absolute or attempts to traverse outside of the root.
+
+    """
+    if not relative_path or posixpath.isabs(relative_path) or os.path.isabs(relative_path):
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}")
+    if any(part == ".." for part in pathlib.PurePosixPath(relative_path).parts):
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}")
+    if "\x00" in relative_path:
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}")
+    return posixpath.normpath(relative_path)
+
+
+def _check_local_remote_path_within_root(full_path: str, root: "str | os.PathLike[str]") -> None:
+    """For a locally-mounted remote filesystem, resolve symlinks and check that
+    the resolved path is still within the configured root.
+
+    Raises:
+        BadRequest: If the resolved path lies outside of the root.
+
+    """
+    resolved_root = pathlib.Path(os.path.realpath(root))
+    resolved_path = pathlib.Path(os.path.realpath(full_path))
+    if not resolved_path.is_relative_to(resolved_root):
+        raise BadRequest(f"Invalid remote file path: {full_path!r}")
 
 
 def _sync_file_with_remote(remote_path: str, src: str) -> None:
@@ -108,15 +143,16 @@ def _sync_file_with_remote(remote_path: str, src: str) -> None:
     if os.path.isfile(remote_path):
         shutil.copy(remote_path, src)
     elif remote_path.startswith("ssh://"):
-        # Unescape spaces are we are now quoting the whole path
-        remote_path = _escape_spaces_scp_path(remote_path)
-        scp_command = f"scp {re.sub('^ssh://', '', remote_path)} {src}"
+        hostname, path = _split_ssh_path(remote_path)
+        # Pass arguments as a list (no local shell) and force the SFTP protocol
+        # with `-s`, so that the remote path is not interpreted by a remote shell either.
+        scp_command = ["scp", "-s", "--", f"{hostname}:{path}", src]
 
         pathlib.Path(src).parent.mkdir(parents=False, exist_ok=True)
 
-        LOGGER.debug("Syncing file with '%s'", scp_command)
-        proc = subprocess.Popen(  # noqa: S602
-            scp_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        LOGGER.debug("Syncing file with %r", scp_command)
+        proc = subprocess.Popen(  # noqa: S603,S607
+            scp_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
         _, stderr = proc.communicate()
         if stderr:
@@ -125,7 +161,7 @@ def _sync_file_with_remote(remote_path: str, src: str) -> None:
             )
 
     if not os.path.isfile(src):
-        raise RuntimeError("Something went wrong copying {remote_path} to {src}.")
+        raise RuntimeError(f"Something went wrong copying {remote_path} to {src}.")
 
 
 def _call_remote_stat(path: str):
@@ -135,16 +171,15 @@ def _call_remote_stat(path: str):
         path: The full remote path.
 
     Returns:
-        A dictionary of the `tree` output.
+        The last modified time of the remote file.
 
     """
-
-    path = path.strip("ssh://")
-    path = path.replace(r"\ ", " ").replace(" ", r"\ ")
-    hostname, file_path = path.split(":", 1)
-    command = f"ssh {hostname} 'stat -c %Y {file_path}'"
-    process = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S602
-    LOGGER.debug("Calling %s", command)
+    hostname, file_path = _split_ssh_path(path)
+    # ssh always runs the remote command through the remote user's shell,
+    # so the path must be quoted for that shell.
+    command = ["ssh", "--", hostname, f"stat -c %Y -- {shlex.quote(file_path)}"]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603,S607
+    LOGGER.debug("Calling %r", command)
     try:
         stdout, stderr = process.communicate(timeout=20)
         timestamp = int(stdout.decode("utf-8"))
@@ -192,9 +227,29 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
         )
         return file_info
 
-    full_remote_path = os.path.join(remote.path, file_info.source_path)
+    try:
+        source_path = _validate_remote_relative_path(file_info.source_path)
+    except BadRequest:
+        LOGGER.warning(
+            "Refusing to sync file %s with invalid remote path %r",
+            file_id,
+            file_info.source_path,
+        )
+        return file_info
+
+    full_remote_path = os.path.join(remote.path, source_path)
     if remote.hostname:
         full_remote_path = f"{remote.hostname}:{full_remote_path}"
+    else:
+        try:
+            _check_local_remote_path_within_root(full_remote_path, remote.path)
+        except BadRequest:
+            LOGGER.warning(
+                "Refusing to sync file %s with remote path %r outside of remote root",
+                file_id,
+                full_remote_path,
+            )
+            return file_info
 
     if full_remote_path.startswith("ssh://"):
         # For ssh-able remotes, check age of the local file, rather than the last time the remote file was modified
@@ -551,13 +606,32 @@ def add_file_from_remote_directory(
 
     if not block_ids:
         block_ids = []
-    filename = secure_filename(file_entry["name"])
+
+    # Check that the user can write to the item before touching any remote files
+    if not sample_collection.find_one(
+        {"item_id": item_id, **get_default_permissions(user_only=True)}, projection={"_id": 1}
+    ):
+        raise NotFound(f"No item {item_id!r} found that the current user can edit.")
+
+    toplevel_name = file_entry.get("toplevel_name")
+    host: RemoteFilesystem | None = (
+        directories_dict.get(toplevel_name) if isinstance(toplevel_name, str) else None
+    )
+    if host is None:
+        raise BadRequest(f"Unknown remote filesystem {toplevel_name!r}.")
+
+    name = file_entry.get("name")
+    if not isinstance(name, str) or not name or "/" in name or name in (".", ".."):
+        raise BadRequest(f"Invalid remote file name: {name!r}")
+    relative_path = file_entry.get("relative_path") or ""
+    if not isinstance(relative_path, str):
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}")
+
+    filename = secure_filename(name)
     extension = os.path.splitext(filename)[1]
 
-    # generate the remote url
-    host: RemoteFilesystem = directories_dict[file_entry["toplevel_name"]]
-
-    remote_path = os.path.join(file_entry["relative_path"].lstrip("/"), file_entry["name"])
+    # generate the remote url, refusing anything that escapes the configured root
+    remote_path = _validate_remote_relative_path(posixpath.join(relative_path.lstrip("/"), name))
 
     # If we are dealing with a truly remote host
     remote_timestamp: datetime.datetime | None = None
@@ -573,6 +647,7 @@ def add_file_from_remote_directory(
     else:
         remote_toplevel_path = str(host.path)
         full_remote_path = os.path.join(remote_toplevel_path, remote_path)
+        _check_local_remote_path_within_root(full_remote_path, remote_toplevel_path)
         # check that the path is valid and get the last modified time from the server
         remote_timestamp = datetime.datetime.fromtimestamp(
             int(os.path.getmtime(full_remote_path)), tz=datetime.timezone.utc
