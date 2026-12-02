@@ -3,6 +3,7 @@ import functools
 import json
 import multiprocessing
 import os
+import shlex
 import subprocess
 import time
 from typing import Any, Union
@@ -225,11 +226,17 @@ def _get_latest_directory_structure(
             A dictionary of the `tree` output.
 
         """
-        command = f"ssh {hostname} 'PATH=$PATH:~/ {' '.join(tree_command)} \"{directory_path}\" --timefmt {tree_timefmt}'"
-        process = subprocess.Popen(  # noqa: S602,S607
-            command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        # ssh always runs the remote command through the remote user's shell, so
+        # quote the path for that shell, but do not invoke a local shell.
+        remote_command = (
+            f"PATH=$PATH:~/ {shlex.join(tree_command)} {shlex.quote(str(directory_path))}"
+            f" --timefmt {shlex.quote(tree_timefmt)}"
         )
-        LOGGER.debug("Calling %s", command)
+        command = ["ssh", "--", hostname, remote_command]
+        process = subprocess.Popen(  # noqa: S603,S607
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        LOGGER.debug("Calling %r", command)
         try:
             stdout, stderr = process.communicate(timeout=20)
         except Exception as exc:
