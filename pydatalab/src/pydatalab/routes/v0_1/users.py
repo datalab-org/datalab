@@ -135,7 +135,6 @@ def save_user(user_id):
                 _send_magic_link_email(
                     email=contact_email,
                     token=token,
-                    referrer=CONFIG.APP_URL,
                     purpose="verify",
                 )
             except RuntimeError as e:

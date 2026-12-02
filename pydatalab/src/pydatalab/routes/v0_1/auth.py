@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 from hashlib import sha512
+from urllib.parse import urlsplit
 
 import jwt
 from bson import ObjectId
@@ -711,6 +712,23 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
     if not referrer:
         raise BadRequest("Referrer address not provided, please contact the datalab administrator")
 
+    if not CONFIG.APP_URL:
+        raise Forbidden(
+            "Magic-link authentication is unavailable as this datalab instance has no `APP_URL` configured."
+        )
+
+    # The emailed link is always built from `APP_URL`, never from the client-supplied referrer,
+    # so a mismatch is not dangerous in itself, but may indicate an attempt to exploit
+    # GHSA-g5xr-w7m6-97wv (magic links sent to arbitrary hosts) or a misconfigured `APP_URL`.
+    if urlsplit(str(referrer)).netloc.lower() != urlsplit(CONFIG.APP_URL).netloc.lower():
+        LOGGER.warning(
+            "Magic-link request for %s with referrer %r that does not match APP_URL, from %s (User-Agent %r)",
+            email,
+            referrer,
+            request.headers.get("X-Forwarded-For", request.remote_addr),
+            request.headers.get("User-Agent"),
+        )
+
 
 def _generate_and_store_token(
     email: str, intent: str = "register", user_id: str | None = None
@@ -835,14 +853,20 @@ def _unrequested_link_notice() -> str:
     return f"If you did not request this link, please do not click it, and let {contact} know."
 
 
-def _send_magic_link_email(
-    email: str, token: str, referrer: str | None, purpose: str = "authorize"
-) -> None:
-    if not referrer:
-        referrer = "https://example.com"
+def _send_magic_link_email(email: str, token: str, purpose: str = "authorize") -> None:
+    """Email a magic link containing `token` to `email`.
 
-    link = f"{referrer}?token={token}"
-    instance_url = referrer.replace("https://", "")
+    The link always points at the configured `APP_URL`: it must never be built from
+    any client-supplied value (e.g., a referrer or `Host` header), otherwise anyone could
+    request a link for a victim's email address that sends the token to a host they control.
+
+    """
+    if not CONFIG.APP_URL:
+        raise RuntimeError("Cannot send magic link emails without `APP_URL` configured.")
+
+    app_url = CONFIG.APP_URL.rstrip("/")
+    link = f"{app_url}?token={token}"
+    instance_url = re.sub(r"^https?://", "", app_url)
 
     if purpose == "authorize":
         user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
@@ -882,7 +906,7 @@ def generate_and_share_magic_link():
     _validate_magic_link_request(email, referrer)
     _check_user_registration_allowed(email)
     token = _generate_and_store_token(email, intent="register")
-    _send_magic_link_email(email, token, referrer)
+    _send_magic_link_email(email, token)
 
     return jsonify({"status": "success", "message": "Email sent successfully."}), 200
 
