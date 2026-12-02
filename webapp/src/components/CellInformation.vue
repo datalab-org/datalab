@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="container-lg">
     <!-- Sample information -->
@@ -111,45 +112,29 @@
         </div>
         <div class="form-row py-4">
           <div class="form-group col-lg-4 col-md-4 pr-3">
-            <label for="cell-theoretical-capacity">Theoretical capacity (mAh/g)</label>
-            <input
+            <label for="cell-theoretical-capacity">Theoretical capacity</label>
+            <QuantityInput
+              v-if="theoreticalCapacityQuantity"
               id="cell-theoretical-capacity"
               v-model="TheoreticalCapacity"
-              class="form-control"
-              type="text"
-              :class="{ 'red-border': isNaN(TheoreticalCapacity) }"
+              title="Theoretical capacity"
+              :quantity="theoreticalCapacityQuantity"
             />
+            <small v-if="theoreticalCellCapacity !== null" class="form-text text-muted">
+              Theoretical cell capacity: {{ Number(theoreticalCellCapacity.toPrecision(5)) }} mAh
+            </small>
           </div>
           <div class="form-group col-lg-4 col-md-4">
-            <label for="cell-nominal-capacity">
-              Nominal capacity
-              <a
-                v-if="NominalCapacityManual"
-                href="#"
-                class="ml-1"
-                title="Reset to the value calculated from theoretical capacity × active mass."
-                @click.prevent="resetNominalCapacityToCalculated"
-              >
-                (reset to calculated)
-              </a>
-            </label>
-            <div class="input-group">
-              <input
-                id="cell-nominal-capacity"
-                v-model="NominalCapacityInput"
-                class="form-control"
-                type="text"
-                :class="{ 'red-border': isNaN(NominalCapacityInput) }"
-              />
-              <div class="input-group-append">
-                <select v-model="NominalCapacityUnit" class="form-control">
-                  <option value="mAh">mAh</option>
-                  <option value="Ah">Ah</option>
-                </select>
-              </div>
-            </div>
-            <small v-if="NominalCapacityMismatchWarning" class="form-text text-warning">
-              {{ NominalCapacityMismatchWarning }}
+            <label for="cell-nominal-capacity">Nominal capacity</label>
+            <QuantityInput
+              v-if="nominalCapacityQuantity"
+              id="cell-nominal-capacity"
+              v-model="NominalCapacity"
+              title="Nominal capacity"
+              :quantity="nominalCapacityQuantity"
+            />
+            <small v-if="nominalExceedsTheoretical" class="form-text text-warning">
+              Higher than the theoretical cell capacity: check the capacities and active mass.
             </small>
           </div>
         </div>
@@ -176,6 +161,8 @@
 
 <script>
 import { createComputedSetterForItemField } from "@/field_utils.js";
+import { resolveQuantity } from "@/quantity_utils.js";
+import QuantityInput from "@/components/QuantityInput.vue";
 import ChemFormulaInput from "@/components/ChemFormulaInput";
 import TiptapInline from "@/components/TiptapInline";
 import CellPreparationInformation from "@/components/CellPreparationInformation";
@@ -193,6 +180,7 @@ import { getLocations } from "@/server_fetch_utils.js";
 
 export default {
   components: {
+    QuantityInput,
     ChemFormulaInput,
     TiptapInline,
     CellPreparationInformation,
@@ -242,8 +230,7 @@ export default {
     Tags: createComputedSetterForItemField("tags"),
     Status: createComputedSetterForItemField("status"),
     TheoreticalCapacity: createComputedSetterForItemField("theoretical_capacity"),
-    NominalCapacityUnit: createComputedSetterForItemField("nominal_capacity_unit"),
-    NominalCapacityManual: createComputedSetterForItemField("nominal_capacity_manual"),
+    NominalCapacity: createComputedSetterForItemField("nominal_capacity"),
     Location: createComputedSetterForItemField("location"),
     enableTags() {
       return this.$store.state.serverInfo?.features?.tags ?? false;
@@ -254,82 +241,42 @@ export default {
     possibleItemStatuses() {
       return this.schema?.attributes?.schema?.["$defs"]?.CellStatus?.enum;
     },
-    // The value that would be calculated from theoretical capacity × active mass,
-    // in the currently selected unit. Used both to auto-fill the field while it is
-    // not manually overridden, and to warn when a manual value diverges from it.
-    CalculatedNominalCapacity() {
-      const nominalCapacityToMah = { mAh: 1, Ah: 1e3 };
-
-      // theoretical_capacity is always mAh/g.
-      const theoreticalCapacity = Number(this.TheoreticalCapacity);
-      const characteristicMass = Number(this.CharacteristicMass);
-      if (!Number.isFinite(theoreticalCapacity) || !Number.isFinite(characteristicMass)) {
+    theoreticalCapacityQuantity() {
+      return this.quantityFor("theoretical_capacity");
+    },
+    nominalCapacityQuantity() {
+      return this.quantityFor("nominal_capacity");
+    },
+    // The upper limit on the cell's capacity (in mAh) set by its active mass. For display
+    // only: this is never saved, nor used in place of the nominal capacity.
+    theoreticalCellCapacity() {
+      const inputs = [this.TheoreticalCapacity, this.CharacteristicMass];
+      // Check for missing values explicitly, as `Number(null)` and `Number("")` are both 0
+      if (inputs.some((v) => v === null || v === undefined || v === "" || isNaN(v))) {
         return null;
       }
-
-      const nominalCapacityUnit = this.NominalCapacityUnit || "mAh";
-
-      // characteristic_mass is stored in mg; divide by 1000 to get grams.
-      const mAh = (theoreticalCapacity * characteristicMass) / 1000;
-      return mAh / nominalCapacityToMah[nominalCapacityUnit];
+      // mAh/g * mg / 1000 = mAh
+      return (Number(inputs[0]) * Number(inputs[1])) / 1000;
     },
-    NominalCapacityInput: {
-      get() {
-        if (this.NominalCapacityManual) {
-          return this.item?.nominal_capacity;
-        }
-        return this.CalculatedNominalCapacity === null
-          ? null
-          : Number(this.CalculatedNominalCapacity.toFixed(4));
-      },
-      set(value) {
-        const numericValue = value === "" ? null : Number(value);
-        this.$store.commit("updateItemData", {
-          item_id: this.item_id,
-          item_data: { nominal_capacity: numericValue, nominal_capacity_manual: true },
-        });
-      },
-    },
-    NominalCapacityMismatchWarning() {
-      if (!this.NominalCapacityManual) {
-        return null;
+    nominalExceedsTheoretical() {
+      const nominal = this.NominalCapacity;
+      const theoretical = this.theoreticalCellCapacity;
+      if (nominal === null || nominal === undefined || theoretical === null) {
+        return false;
       }
-      const manualValue = Number(this.item?.nominal_capacity);
-      if (!Number.isFinite(manualValue) || this.CalculatedNominalCapacity === null) {
-        return null;
-      }
-      if (Math.abs(manualValue - this.CalculatedNominalCapacity) < 1e-6) {
-        return null;
-      }
-      return `Doesn't match the value calculated from theoretical capacity × active mass (${this.CalculatedNominalCapacity.toFixed(4)} ${this.NominalCapacityUnit || "mAh"}).`;
-    },
-  },
-  watch: {
-    // While the field is not manually overridden, keep the persisted value in sync
-    // with the live-computed one, so it's saved without relying on a server
-    // round-trip (the backend validator recomputes it again on save regardless).
-    CalculatedNominalCapacity(value) {
-      if (!this.NominalCapacityManual && value !== null && value !== this.item?.nominal_capacity) {
-        this.$store.commit("updateItemData", {
-          item_id: this.item_id,
-          item_data: { nominal_capacity: value },
-        });
-      }
-    },
-  },
-  methods: {
-    resetNominalCapacityToCalculated() {
-      this.$store.commit("updateItemData", {
-        item_id: this.item_id,
-        item_data: {
-          nominal_capacity_manual: false,
-          nominal_capacity: this.CalculatedNominalCapacity,
-        },
-      });
+      // Allow for rounding in the entered values
+      return nominal > theoretical * 1.001;
     },
   },
   created() {
     getLocations();
+  },
+  methods: {
+    quantityFor(field) {
+      return resolveQuantity(
+        this.schema?.attributes?.schema?.properties?.[field]?.datalab_quantity,
+      );
+    },
   },
 };
 </script>

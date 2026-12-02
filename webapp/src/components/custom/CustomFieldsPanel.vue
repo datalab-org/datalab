@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div v-if="customFields.length > 0" class="container custom-fields-panel mt-3">
     <div
@@ -59,29 +60,16 @@
             </div>
 
             <!-- Canonical number with a presentation-only unit selector -->
-            <div v-else-if="field.type === 'number' && field.quantity" class="input-group">
-              <input
-                :id="'custom-' + field.name"
-                type="number"
-                class="form-control"
-                step="any"
-                :value="displayValue(field)"
-                @change="updateQuantity(field, $event.target.value)"
-              />
-              <div class="input-group-append">
-                <select
-                  v-if="field.quantity.units.length > 1"
-                  class="form-control unit-select"
-                  :value="selectedDisplayUnit(field)"
-                  @change="requestDisplayUnitChange(field, $event)"
-                >
-                  <option v-for="u in field.quantity.units" :key="u" :value="u">
-                    {{ u }}
-                  </option>
-                </select>
-                <span v-else class="input-group-text">{{ field.quantity.canonicalUnit }}</span>
-              </div>
-            </div>
+            <QuantityInput
+              v-else-if="field.type === 'number' && field.quantity"
+              :id="'custom-' + field.name"
+              :title="field.title"
+              :quantity="field.quantity"
+              :model-value="itemData[field.name]"
+              :display-unit="storedDisplayUnit(field)"
+              @update:model-value="updateField(field.name, $event)"
+              @update:display-unit="updateDisplayUnit(field, $event)"
+            />
 
             <!-- Enum → select -->
             <select
@@ -147,42 +135,13 @@
       <!-- plugin-card-body -->
     </div>
     <!-- plugin-card -->
-
-    <DialogModal
-      :is-visible="pendingUnitChange !== null"
-      title="Change display unit"
-      type="confirm"
-      confirm-button-text="Convert value"
-      cancel-button-text="Keep number"
-      :show-cancel-button="true"
-      :show-close-button="false"
-      @confirm="convertUnitValue"
-      @cancel="keepUnitValue"
-    >
-      <template v-if="pendingUnitChange">
-        <p>
-          <strong>{{ pendingUnitChange.field.title }}</strong> is currently
-          <strong>{{ pendingUnitChange.displayedValue }} {{ pendingUnitChange.fromUnit }}</strong
-          >. Choose how to change it to {{ pendingUnitChange.toUnit }}.
-        </p>
-        <p>
-          <strong>Convert value:</strong> preserve the quantity and display
-          <strong>{{ pendingUnitChange.convertedValue }} {{ pendingUnitChange.toUnit }}</strong
-          >.
-        </p>
-        <p class="mb-0">
-          <strong>Keep number:</strong> preserve {{ pendingUnitChange.displayedValue }} and
-          reinterpret it as <strong>{{ pendingUnitChange.toUnit }}</strong
-          >. This changes the stored quantity.
-        </p>
-      </template>
-    </DialogModal>
   </div>
 </template>
 
 <script>
 import { prettifyType } from "@/resources.js";
-import DialogModal from "@/components/DialogModal.vue";
+import { resolveQuantity, toDisplayValue } from "@/quantity_utils.js";
+import QuantityInput from "@/components/QuantityInput.vue";
 import ItemSelect from "@/components/ItemSelect.vue";
 import FormattedItemName from "@/components/FormattedItemName.vue";
 
@@ -205,22 +164,6 @@ const SCALAR_TYPES = new Set(["string", "number", "integer", "boolean"]);
 function resolveField(name, rawSchema) {
   const { schema } = unwrapNullable(rawSchema);
   const extra = rawSchema["x-json_schema_extra"] || rawSchema;
-  const quantityConfig = extra.datalab_quantity || null;
-  const transforms = Object.fromEntries(
-    Object.entries(quantityConfig?.display_units || {}).map(([unit, transform]) => [
-      unit,
-      { scale: transform.scale ?? 1, offset: transform.offset ?? 0 },
-    ]),
-  );
-  const quantity = quantityConfig
-    ? {
-        canonicalUnit: quantityConfig.canonical_unit,
-        units: Object.keys(transforms),
-        transforms,
-        defaultDisplayUnit: quantityConfig.default_display_unit || quantityConfig.canonical_unit,
-        displayUnitField: quantityConfig.display_unit_field || null,
-      }
-    : null;
   return {
     name,
     title: rawSchema.title || prettifyType(name),
@@ -233,19 +176,16 @@ function resolveField(name, rawSchema) {
     section: extra.datalab_section || null,
     // Render a long string as a multi-line <textarea> instead of a single-line input.
     multiline: extra.datalab_multiline === true,
-    quantity,
+    quantity: resolveQuantity(extra.datalab_quantity),
   };
 }
 
 export default {
   name: "CustomFieldsPanel",
-  components: { DialogModal, ItemSelect, FormattedItemName },
+  components: { QuantityInput, ItemSelect, FormattedItemName },
   props: {
     item_id: { type: String, required: true },
     itemType: { type: String, required: true },
-  },
-  data() {
-    return { localDisplayUnits: {}, pendingUnitChange: null };
   },
   computed: {
     itemData() {
@@ -318,93 +258,23 @@ export default {
     },
   },
   methods: {
-    selectedDisplayUnit(field) {
-      const quantity = field.quantity;
-      if (!quantity) return null;
-
-      const storedUnit = quantity.displayUnitField
-        ? this.itemData[quantity.displayUnitField]
-        : null;
-      if (quantity.units.includes(storedUnit)) return storedUnit;
-
-      const localUnit = this.localDisplayUnits[field.name];
-      if (quantity.units.includes(localUnit)) return localUnit;
-
-      return quantity.defaultDisplayUnit;
-    },
-    displayValue(field) {
-      const canonicalValue = this.itemData[field.name];
-      if (canonicalValue === null || canonicalValue === undefined) return "";
-
-      const unit = this.selectedDisplayUnit(field);
-      const transform = field.quantity.transforms[unit];
-      return (Number(canonicalValue) - (transform.offset || 0)) / transform.scale;
+    storedDisplayUnit(field) {
+      const { displayUnitField } = field.quantity;
+      return displayUnitField ? this.itemData[displayUnitField] : null;
     },
     formatReadOnly(field) {
       const value = this.itemData[field.name];
       if (value === null || value === undefined) return "—";
       if (!field.quantity) return value;
-      return `${this.displayValue(field)} ${this.selectedDisplayUnit(field)}`;
+      const storedUnit = this.storedDisplayUnit(field);
+      const unit = field.quantity.units.includes(storedUnit)
+        ? storedUnit
+        : field.quantity.defaultDisplayUnit;
+      return `${toDisplayValue(field.quantity, value, unit)} ${unit}`;
     },
-    updateQuantity(field, rawValue) {
-      const unit = this.selectedDisplayUnit(field);
-      const transform = field.quantity.transforms[unit];
-      const value =
-        rawValue === "" ? null : Number(rawValue) * transform.scale + (transform.offset || 0);
-      const itemData = { [field.name]: value };
-      if (field.quantity.displayUnitField) {
-        itemData[field.quantity.displayUnitField] = unit;
-      }
-      this.$store.commit("updateItemData", { item_id: this.item_id, item_data: itemData });
-    },
-    setDisplayUnit(field, unit, displayedValue = "") {
-      this.localDisplayUnits[field.name] = unit;
-
-      const itemData = {};
-      if (displayedValue !== "") {
-        const transform = field.quantity.transforms[unit];
-        itemData[field.name] = Number(displayedValue) * transform.scale + (transform.offset || 0);
-      }
-      if (field.quantity.displayUnitField) {
-        itemData[field.quantity.displayUnitField] = unit;
-      }
-      if (Object.keys(itemData).length) {
-        this.$store.commit("updateItemData", { item_id: this.item_id, item_data: itemData });
-      }
-    },
-    requestDisplayUnitChange(field, event) {
-      const fromUnit = this.selectedDisplayUnit(field);
-      const toUnit = event.target.value;
-      event.target.value = fromUnit;
-      if (toUnit === fromUnit) return;
-
-      const displayedValue = this.displayValue(field);
-      if (displayedValue === "") {
-        this.setDisplayUnit(field, toUnit);
-        return;
-      }
-
-      const canonicalValue = this.itemData[field.name];
-      const transform = field.quantity.transforms[toUnit];
-      this.pendingUnitChange = {
-        field,
-        fromUnit,
-        toUnit,
-        displayedValue,
-        convertedValue: (Number(canonicalValue) - (transform.offset || 0)) / transform.scale,
-      };
-    },
-    convertUnitValue() {
-      const change = this.pendingUnitChange;
-      if (!change) return;
-      this.setDisplayUnit(change.field, change.toUnit);
-      this.pendingUnitChange = null;
-    },
-    keepUnitValue() {
-      const change = this.pendingUnitChange;
-      if (!change) return;
-      this.setDisplayUnit(change.field, change.toUnit, change.displayedValue);
-      this.pendingUnitChange = null;
+    updateDisplayUnit(field, unit) {
+      const { displayUnitField } = field.quantity;
+      if (displayUnitField) this.updateField(displayUnitField, unit);
     },
     updateField(fieldName, value) {
       this.$store.commit("updateItemData", {
@@ -442,12 +312,6 @@ export default {
 }
 .plugin-card-body {
   padding: 1rem;
-}
-.unit-select {
-  border-left: 0;
-  border-radius: 0 0.25rem 0.25rem 0;
-  width: auto;
-  min-width: 4.5rem;
 }
 /* Wraps a FormattedItemName so a selected reference reads as a filled field; the
    badge inside is the click target, so this box is intentionally not itself a link. */

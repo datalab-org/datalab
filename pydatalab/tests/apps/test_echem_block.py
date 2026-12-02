@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 from pathlib import Path
 
 import pytest
@@ -463,3 +464,47 @@ def test_save_bdf_mixed_type_state_column(tmp_path, state_dtype):
     assert len(cached) == len(raw_df)
     assert BDF_REQUIRED_COLUMNS.issubset(set(cached.columns))
     assert not navani_cols.intersection(cached.columns)
+
+
+def test_post_plot_hooks_run_before_plotting(tmp_path, monkeypatch):
+    """Registered hooks run on the primary file even when plot generation itself fails."""
+    import shutil
+
+    from bson import ObjectId
+
+    from pydatalab import bokeh_plots
+    from pydatalab.apps.echem import blocks as echem_blocks
+
+    src = Path(shutil.copy(MPR_FILE, tmp_path / MPR_FILE.name))
+    file_id = ObjectId()
+    monkeypatch.setattr(
+        echem_blocks,
+        "get_file_info_by_id",
+        lambda *_, **__: {"name": src.name, "location": str(src)},
+    )
+    monkeypatch.setattr(CycleBlock, "_get_characteristic_mass_g", lambda self: None)
+
+    def broken_plot(*_, **__):
+        raise RuntimeError("Plotting failed")
+
+    monkeypatch.setattr(bokeh_plots, "double_axes_echem_plot", broken_plot)
+
+    calls = []
+
+    def hook(block, unfiltered_df, cycle_summary_df):
+        calls.append((unfiltered_df, cycle_summary_df))
+        block.data["computed"] = {"n_rows": len(unfiltered_df)}
+
+    monkeypatch.setattr(CycleBlock, "post_plot_hooks", [hook])
+
+    block = CycleBlock(item_id="test", init_data={"file_ids": [file_id]})
+    with pytest.raises(RuntimeError, match="Plotting failed"):
+        block.plot_cycle()
+
+    assert len(calls) == 1
+    unfiltered_df, cycle_summary_df = calls[0]
+    # The hook receives the full navani DataFrame, including instrument-specific columns
+    # that are dropped from the BDF cache
+    assert "Ns" in unfiltered_df.columns
+    assert cycle_summary_df is not None
+    assert block.data["computed"] == {"n_rows": len(unfiltered_df)}
