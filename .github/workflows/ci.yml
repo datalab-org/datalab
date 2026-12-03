@@ -26,10 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python 3.10
+      - name: Set up Python 3.11
         uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
@@ -325,13 +325,22 @@ jobs:
             exit 1
           fi
 
+      # Newer Chrome on the runner images breaks Cypress 13 ("* is not a valid URL"),
+      # so pin an older major version on this maintenance branch
+      - name: Install pinned Chrome
+        if: matrix.browser-backend == 'chrome'
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: "154"
+
       - name: Run end-to-end tests
         uses: cypress-io/github-action@v7
         with:
           config: baseUrl=http://localhost:8081
           working-directory: ./webapp
           record: ${{ github.repository == 'datalab-org/datalab' }}
-          browser: ${{ matrix.browser-backend }}
+          browser: ${{ matrix.browser-backend == 'chrome' && steps.setup-chrome.outputs.chrome-path || matrix.browser-backend }}
           group: "End-to-end tests (${{ matrix.browser-backend }})"
         env:
           CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
@@ -369,6 +378,15 @@ jobs:
           working-directory: ./webapp
           runTests: false
 
+      # Newer Chrome on the runner images breaks Cypress 13 ("* is not a valid URL"),
+      # so pin an older major version on this maintenance branch
+      - name: Install pinned Chrome
+        if: matrix.browser-backend == 'chrome'
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: "154"
+
       - name: Run component tests
         uses: cypress-io/github-action@v7
         with:
@@ -377,7 +395,7 @@ jobs:
           record: ${{ github.repository == 'datalab-org/datalab' }}
           component: true
           publish-summary: false
-          browser: ${{ matrix.browser-backend }}
+          browser: ${{ matrix.browser-backend == 'chrome' && steps.setup-chrome.outputs.chrome-path || matrix.browser-backend }}
         env:
           NODE_ENV: "production"
           CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
