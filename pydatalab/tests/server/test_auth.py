@@ -889,3 +889,346 @@ def test_google_domain_allow_list_only_applies_to_registration(database, app, mo
 
         assert current_user.is_authenticated
         assert current_user.display_name == "Existing Google User"
+
+
+@pytest.fixture
+def capture_verification_tokens(monkeypatch):
+    """Capture verification tokens sent by `PATCH /users/<id>` instead of emailing them."""
+    import pydatalab.routes.v0_1.users
+
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        pydatalab.routes.v0_1.users,
+        "_send_magic_link_email",
+        lambda **kwargs: sent.append(kwargs),
+    )
+    return sent
+
+
+@pytest.fixture
+def ensure_demo_users(
+    database, user_id, user_api_key, another_user_id, another_user_api_key, group_id
+):
+    """Re-create the demo users, roles and API keys used by the contact email tests, as
+    earlier tests in this module delete all users and API keys."""
+    from hashlib import sha512
+
+    for _id, api_key, display_name in (
+        (user_id, user_api_key, "Test User"),
+        (another_user_id, another_user_api_key, "Another User"),
+    ):
+        database.users.update_one(
+            {"_id": _id},
+            {
+                "$setOnInsert": {
+                    "contact_email": "test@example.org",
+                    "display_name": display_name,
+                    "account_status": "active",
+                    "groups": [{"immutable_id": group_id}],
+                }
+            },
+            upsert=True,
+        )
+        database.roles.update_one({"_id": _id}, {"$setOnInsert": {"role": "user"}}, upsert=True)
+        key_hash = sha512(api_key.encode("utf-8")).hexdigest()
+        database.api_keys.update_one(
+            {"hash": key_hash},
+            {
+                "$setOnInsert": {
+                    "user": _id,
+                    "name": "testing API key",
+                    "hash": key_hash,
+                    "type": "api_key",
+                }
+            },
+            upsert=True,
+        )
+
+
+@pytest.fixture
+def restore_user(database, user_id, ensure_demo_users):
+    """Restore the test user's document after a test that modifies its identities."""
+    original = database.users.find_one({"_id": user_id})
+    yield
+    database.users.replace_one({"_id": user_id}, original)
+
+
+def test_unverified_contact_email_does_not_grant_magic_link_login(
+    client,
+    unauthenticated_session_client,
+    app,
+    database,
+    user_id,
+    capture_verification_tokens,
+    restore_user,
+):
+    """A user who adds someone else's email as their contact email must not be able to
+    capture that person's login when they later sign in with a magic link."""
+    victim_email = "victim-takeover@datalab-org.io"
+
+    response = client.patch(f"/users/{user_id}", json={"contact_email": victim_email})
+    assert response.status_code == 200
+    assert database.users.find_one(
+        {
+            "_id": user_id,
+            "identities": {"$elemMatch": {"identifier": victim_email, "verified": False}},
+        }
+    )
+
+    with app.app_context():
+        token = _generate_and_store_token(victim_email, intent="register")
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_session_client.get(f"/login/email?token={token}")
+    assert response.status_code == 307
+
+    victim = database.users.find_one({"identities.identifier": victim_email})
+    assert victim["_id"] != user_id
+    assert victim["account_status"] == "unverified"
+    with unauthenticated_session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(victim["_id"])
+
+    # The unverified claim has been released from the other account
+    attacker = database.users.find_one({"_id": user_id})
+    assert not any(i["identifier"] == victim_email for i in attacker["identities"])
+    assert attacker["contact_email"] is None
+
+    database.users.delete_one({"_id": victim["_id"]})
+
+
+def test_unverified_contact_email_does_not_bypass_login_only(
+    client, unauthenticated_client, app, database, user_id, monkeypatch, restore_user
+):
+    """An unverified contact email must not count as an existing account when email is
+    login-only, either when requesting or following a magic link."""
+    from pydatalab import config
+
+    monkeypatch.setattr(config.CONFIG, "LOGIN_ONLY_AUTH_METHODS", ["email"])
+    victim_email = "victim-login-only@datalab-org.io"
+    database.users.update_one(
+        {"_id": user_id},
+        {
+            "$push": {
+                "identities": {
+                    "identity_type": "email",
+                    "identifier": victim_email,
+                    "name": victim_email,
+                    "verified": False,
+                }
+            }
+        },
+    )
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": victim_email, "referrer": "datalab.example.org"},
+        )
+        assert response.status_code == 403
+        assert len(outbox) == 0
+
+    with app.app_context():
+        token = _generate_and_store_token(victim_email, intent="login")
+    response = unauthenticated_client.get(f"/login/email?token={token}")
+    assert response.status_code == 403
+    # Following the link proves ownership of the email, so the other account's unverified
+    # claim is released even though no account can be registered for it
+    assert database.users.count_documents({"identities.identifier": victim_email}) == 0
+
+
+def test_verification_link_requires_requesting_account_session(
+    client,
+    session_client,
+    another_user_id,
+    app,
+    database,
+    user_id,
+    capture_verification_tokens,
+    restore_user,
+):
+    """Verification links only verify the email on the account that requested them,
+    from a session logged in to that account."""
+    from flask.testing import FlaskClient
+
+    email = "verify-me@datalab-org.io"
+    response = client.patch(f"/users/{user_id}", json={"contact_email": email})
+    assert response.status_code == 200
+    token = capture_verification_tokens[-1]["token"]
+
+    def is_verified():
+        return bool(
+            database.users.find_one(
+                {
+                    "_id": user_id,
+                    "identities": {"$elemMatch": {"identifier": email, "verified": True}},
+                }
+            )
+        )
+
+    # Use separate clients for each session, rather than switching the session's user
+    app.test_client_class = FlaskClient
+
+    # Following the link while logged out does not verify the email
+    response = app.test_client().get(f"/login/email?token={token}")
+    assert response.status_code == 403, response.get_data(as_text=True)
+    assert not is_verified()
+
+    # Nor does following it while logged in as someone else
+    other_client = app.test_client()
+    with other_client.session_transaction() as sess:
+        sess["_user_id"] = str(another_user_id)
+    response = other_client.get(f"/login/email?token={token}")
+    assert response.status_code == 403, response.get_data(as_text=True)
+    assert not is_verified()
+
+    # Following it as the requesting account verifies the email
+    response = session_client.get(f"/login/email?token={token}")
+    assert response.status_code == 307, response.get_data(as_text=True)
+    assert is_verified()
+
+
+def test_verification_link_without_user_id_is_rejected(
+    session_client, app, database, user_id, restore_user
+):
+    """Verification tokens issued before they were bound to an account are rejected."""
+    email = "legacy-verify@datalab-org.io"
+    database.users.update_one(
+        {"_id": user_id},
+        {
+            "$push": {
+                "identities": {
+                    "identity_type": "email",
+                    "identifier": email,
+                    "name": email,
+                    "verified": False,
+                }
+            }
+        },
+    )
+    with app.app_context():
+        token = _generate_and_store_token(email, intent="verify")
+    response = session_client.get(f"/login/email?token={token}")
+    assert response.status_code == 400
+    assert database.users.find_one(
+        {"_id": user_id, "identities": {"$elemMatch": {"identifier": email, "verified": False}}}
+    )
+
+
+def test_contact_email_claims(
+    client,
+    another_client,
+    database,
+    user_id,
+    another_user_id,
+    capture_verification_tokens,
+    ensure_demo_users,
+):
+    """An unverified claim on an email does not block another account from adding it,
+    but an email verified by another account cannot be claimed."""
+    email = "contested@datalab-org.io"
+    originals = {_id: database.users.find_one({"_id": _id}) for _id in (user_id, another_user_id)}
+    try:
+        assert client.patch(f"/users/{user_id}", json={"contact_email": email}).status_code == 200
+        response = another_client.patch(f"/users/{another_user_id}", json={"contact_email": email})
+        assert response.status_code == 200
+        assert database.users.count_documents({"identities.identifier": email}) == 1
+        assert database.users.find_one({"_id": another_user_id, "identities.identifier": email})
+        assert database.users.find_one({"_id": user_id})["contact_email"] is None
+
+        database.users.update_one(
+            {"_id": another_user_id, "identities.identifier": email},
+            {"$set": {"identities.$.verified": True}},
+        )
+        response = client.patch(f"/users/{user_id}", json={"contact_email": email})
+        assert response.status_code == 409
+        assert database.users.find_one({"_id": another_user_id, "identities.identifier": email})
+    finally:
+        for _id, doc in originals.items():
+            database.users.replace_one({"_id": _id}, doc)
+
+
+def test_magic_link_ignores_claim_made_after_release(
+    unauthenticated_session_client,
+    app,
+    database,
+    user_id,
+    monkeypatch,
+    restore_user,
+):
+    """An unverified claim on an email that appears between the release of claims and
+    the account lookup (e.g., from a concurrent profile update) must neither be verified
+    by, nor log in, the owner of the email who follows a magic link."""
+    import pydatalab.routes.v0_1.auth
+
+    victim_email = "victim-race@datalab-org.io"
+    database.users.update_one(
+        {"_id": user_id},
+        {
+            "$push": {
+                "identities": {
+                    "identity_type": "email",
+                    "identifier": victim_email,
+                    "name": victim_email,
+                    "verified": False,
+                }
+            },
+            "$set": {"contact_email": victim_email},
+        },
+    )
+    # Simulate the claim being (re-)inserted just after the release has run
+    monkeypatch.setattr(
+        pydatalab.routes.v0_1.auth, "_release_unverified_email_claims", lambda *_, **__: None
+    )
+
+    def follow_magic_link():
+        with app.app_context():
+            token = _generate_and_store_token(victim_email, intent="register")
+        with app.extensions["mail"].record_messages():
+            return unauthenticated_session_client.get(f"/login/email?token={token}")
+
+    # The claim blocks the creation of the owner's account (identities are unique across
+    # users), but must not log them in to the claimant's account nor verify the claim
+    response = follow_magic_link()
+    assert response.status_code == 409
+    with unauthenticated_session_client.session_transaction() as sess:
+        assert "_user_id" not in sess
+    claimant = database.users.find_one({"_id": user_id})
+    assert any(
+        i["identifier"] == victim_email and not i["verified"] for i in claimant["identities"]
+    )
+    assert database.users.count_documents({"identities.identifier": victim_email}) == 1
+
+    # Retrying, with the claim no longer re-inserted, releases it and signs the owner in
+    monkeypatch.undo()
+    response = follow_magic_link()
+    assert response.status_code == 307
+    victim = database.users.find_one({"identities.identifier": victim_email})
+    assert victim["_id"] != user_id
+    assert victim["identities"][0]["verified"] is True
+    with unauthenticated_session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(victim["_id"])
+    claimant = database.users.find_one({"_id": user_id})
+    assert not any(i["identifier"] == victim_email for i in claimant["identities"])
+
+    database.users.delete_one({"_id": victim["_id"]})
+
+
+def test_unrequested_link_notice(monkeypatch):
+    """Link emails ask recipients to report links they did not request, naming the
+    maintainer's contact email when one is configured."""
+    from pydatalab import config
+    from pydatalab.models.people import Person
+    from pydatalab.routes.v0_1.auth import _unrequested_link_notice
+
+    monkeypatch.setattr(config.CONFIG, "DEPLOYMENT_METADATA", None)
+    notice = _unrequested_link_notice()
+    assert "did not request this link" in notice
+    assert "administrator" in notice
+
+    monkeypatch.setattr(
+        config.CONFIG,
+        "DEPLOYMENT_METADATA",
+        config.DeploymentMetadata(
+            maintainer=Person(display_name="Admin", contact_email="admin@datalab-org.io")
+        ),
+    )
+    assert "admin@datalab-org.io" in _unrequested_link_notice()
