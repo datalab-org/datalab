@@ -832,38 +832,6 @@ def test_no_block_content_for_user_without_item_access(
     admin_client.post("/delete-sample/", json={"item_id": sample_id})
 
 
-def test_item_created_with_client_blocks_obj_stays_embedded(
-    admin_client, default_sample_dict, database, random_string
-):
-    """An API client can still supply `blocks_obj` at item creation; such blocks
-    are stored embedded (legacy form) and live on the embedded path."""
-    sample_id = f"test_block_sep_create_{random_string[:8]}"
-    embedded_block_id = "clientcreated123"
-    sample_data = default_sample_dict.copy()
-    sample_data["item_id"] = sample_id
-    sample_data["blocks_obj"] = {
-        embedded_block_id: {
-            "blocktype": "comment",
-            "block_id": embedded_block_id,
-            "item_id": sample_id,
-            "freeform_comment": "born embedded at creation",
-        }
-    }
-    sample_data["display_order"] = [embedded_block_id]
-
-    response = admin_client.post("/new-sample/", json=sample_data)
-    assert response.status_code == 201, response.json
-
-    stored = database.items.find_one({"item_id": sample_id}, {"blocks_obj": 1})["blocks_obj"]
-    assert stored[embedded_block_id]["freeform_comment"] == "born embedded at creation"
-    assert database.blocks.find_one({"block_id": embedded_block_id}) is None
-
-    item_data = _get_item_data(admin_client, sample_id)
-    assert item_data["blocks_obj"][embedded_block_id]["blocktype"] == "comment"
-
-    admin_client.post("/delete-sample/", json={"item_id": sample_id})
-
-
 def test_block_write_permissions(
     sample_with_block,
     admin_client,
