@@ -17,7 +17,8 @@ from flask import Blueprint, Response, g, jsonify, redirect, request
 from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound
+from pymongo.errors import DuplicateKeyError
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
@@ -478,6 +479,7 @@ def find_user_with_identity(
     identifier: str,
     identity_type: str | IdentityType,
     verify: bool = False,
+    verified_only: bool = False,
 ) -> Person | None:
     """Look up the given identity in the users database.
 
@@ -485,11 +487,15 @@ def find_user_with_identity(
         identifier: The identifier of the identity to look up.
         identity_type: The type of the identity to look up.
         verify: Whether to mark the identity as verified if it is found.
+        verified_only: Whether to ignore identities that have not been verified,
+            e.g., contact emails that a user has added to their profile but whose
+            ownership has not been proven.
 
     """
-    user = flask_mongo.db.users.find_one(
-        {"identities.identifier": identifier, "identities.identity_type": identity_type},
-    )
+    identity_match: dict = {"identifier": identifier, "identity_type": identity_type}
+    if verified_only:
+        identity_match["verified"] = True
+    user = flask_mongo.db.users.find_one({"identities": {"$elemMatch": identity_match}})
     if user:
         person = Person(**user)
         identity_indices: list[int] = [
@@ -513,6 +519,46 @@ def find_user_with_identity(
     return None
 
 
+def _release_unverified_email_claims(email: str, keep_user_id: str | None = None) -> None:
+    """Remove unverified email identities for the given address from all accounts
+    (other than `keep_user_id`, if provided).
+
+    Adding a contact email to a profile stores it as an unverified identity, without
+    any proof that the user owns the address. Such a claim must never grant access to
+    the account holding it, nor block the real owner of the address from using it, so
+    it is released whenever ownership of the address is proven elsewhere.
+
+    """
+    query: dict = {
+        "identities": {
+            "$elemMatch": {
+                "identity_type": IdentityType.EMAIL,
+                "identifier": email,
+                "verified": {"$ne": True},
+            }
+        }
+    }
+    if keep_user_id is not None:
+        query["_id"] = {"$ne": ObjectId(keep_user_id)}
+
+    for user in flask_mongo.db.users.find(query, {"_id": 1, "contact_email": 1}):
+        LOGGER.warning(
+            "Releasing unverified email identity %s from user %s", email, str(user["_id"])
+        )
+        update: dict = {
+            "$pull": {
+                "identities": {
+                    "identity_type": IdentityType.EMAIL,
+                    "identifier": email,
+                    "verified": {"$ne": True},
+                }
+            }
+        }
+        if user.get("contact_email") == email:
+            update["$set"] = {"contact_email": None}
+        flask_mongo.db.users.update_one({"_id": user["_id"]}, update)
+
+
 def find_create_or_modify_user(
     identifier: str,
     identity_type: str | IdentityType,
@@ -520,6 +566,7 @@ def find_create_or_modify_user(
     display_name: str | None = None,
     verified: bool = False,
     create_account: bool | AccountStatus = False,
+    verified_only: bool = False,
 ) -> None:
     """Search for a user account with the given identifier and identity type, creating
     or connecting one if it does not exist.
@@ -529,6 +576,12 @@ def find_create_or_modify_user(
             - If so, attach the identity to the current user.
             - If not, create an entry in the user database with this identity.
         3. Log in as the user for this session.
+
+    Parameters:
+        verified_only: Whether to only match accounts on which this identity has
+            already been verified, so that an unverified claim on the identity (e.g., a
+            contact email added to another profile) can never be used to log in to the
+            account holding it.
 
     """
 
@@ -573,7 +626,9 @@ def find_create_or_modify_user(
                 f"Attempted to modify user {user_id} but performed {result.matched_count} updates. Results:\n{result.raw_result}"
             )
 
-    user = find_user_with_identity(identifier, identity_type, verify=True)
+    user = find_user_with_identity(
+        identifier, identity_type, verify=True, verified_only=verified_only
+    )
 
     # If no user was found in the database with the OAuth ID, make or modify one:
     if not user:
@@ -611,7 +666,20 @@ def find_create_or_modify_user(
                 identity, use_display_name=True, account_status=account_status
             )
             LOGGER.debug("Inserting new user model %s into database", user)
-            inserted_id = insert_pydantic_model_fork_safe(user, "users")
+            try:
+                inserted_id = insert_pydantic_model_fork_safe(user, "users")
+            except DuplicateKeyError:
+                # Another account has claimed this identity since it was looked up
+                # (e.g., an unverified contact email added concurrently); never log in to
+                # that account, and ask the user to retry, which releases such claims
+                LOGGER.warning(
+                    "Could not create account for %s identity %s as it is held by another account",
+                    identity_type,
+                    identifier,
+                )
+                raise Conflict(
+                    "This identity is currently claimed by another account; please try signing in again."
+                )
             login_user = get_by_id(inserted_id)
             if login_user is None:
                 raise RuntimeError("Failed to insert user into database")
@@ -644,7 +712,9 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
         raise BadRequest("Referrer address not provided, please contact the datalab administrator")
 
 
-def _generate_and_store_token(email: str, intent: str = "register") -> str:
+def _generate_and_store_token(
+    email: str, intent: str = "register", user_id: str | None = None
+) -> str:
     """Generate a JWT for the user with a short expiration and store it in the session.
 
     The session itself persists beyond the JWT expiration. The `exp` key is a standard
@@ -653,6 +723,8 @@ def _generate_and_store_token(email: str, intent: str = "register") -> str:
     Args:
         email: The user's email address to include in the token.
         intent: The intent of the magic link, e.g., "register" "verify", or "login".
+        user_id: For "verify" tokens, the ID of the account that requested the
+            verification; the token can then only verify the email on that account.
 
     Returns:
         The generated JWT token string.
@@ -663,6 +735,8 @@ def _generate_and_store_token(email: str, intent: str = "register") -> str:
         "email": email,
         "intent": intent,
     }
+    if user_id is not None:
+        payload["user_id"] = str(user_id)
 
     token = jwt.encode(
         payload,
@@ -676,7 +750,7 @@ def _generate_and_store_token(email: str, intent: str = "register") -> str:
 
 
 def _check_user_registration_allowed(email: str) -> None:
-    user = find_user_with_identity(email, IdentityType.EMAIL, verify=False)
+    user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
 
     if not user:
         allowed = _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST)
@@ -749,6 +823,18 @@ def _send_admin_email_notification(user: Person) -> None:
         LOGGER.warning("Failed to send unverified user notification email: %s", exc)
 
 
+def _unrequested_link_notice() -> str:
+    """Returns a closing line for link emails asking recipients to report links that
+    they did not request to the deployment's administrator.
+
+    """
+    contact = "the administrator of this datalab instance"
+    maintainer = CONFIG.DEPLOYMENT_METADATA.maintainer if CONFIG.DEPLOYMENT_METADATA else None
+    if maintainer and maintainer.contact_email:
+        contact += f" ({maintainer.contact_email})"
+    return f"If you did not request this link, please do not click it, and let {contact} know."
+
+
 def _send_magic_link_email(
     email: str, token: str, referrer: str | None, purpose: str = "authorize"
 ) -> None:
@@ -759,17 +845,17 @@ def _send_magic_link_email(
     instance_url = referrer.replace("https://", "")
 
     if purpose == "authorize":
-        user = find_user_with_identity(email, IdentityType.EMAIL, verify=False)
+        user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
         if user is not None:
             subject = "datalab Sign-in Magic Link"
-            body = f"Click the link below to sign-in to the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour."
+            body = f"Click the link below to sign-in to the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
         else:
             subject = "datalab Registration Magic Link"
-            body = f"Click the link below to register for the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour."
+            body = f"Click the link below to register for the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
 
     elif purpose == "verify":
         subject = "datalab Email Address Verification"
-        body = f"Click the link below to verify your email address for the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour."
+        body = f"Click the link below to verify your email address for your account on the datalab instance at {instance_url}, while signed in to that account:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
 
     else:
         LOGGER.critical("Unknown purpose %s for magic link email", purpose)
@@ -799,6 +885,56 @@ def generate_and_share_magic_link():
     _send_magic_link_email(email, token, referrer)
 
     return jsonify({"status": "success", "message": "Email sent successfully."}), 200
+
+
+def _verify_contact_email(email: str, user_id: str | None) -> None:
+    """Mark the unverified email identity `email` on the account `user_id` as verified,
+    provided the current session is logged in to that account.
+
+    """
+    if not user_id:
+        raise BadRequest(
+            "This verification link is no longer valid; please re-enter your contact email to receive a new one."
+        )
+
+    if not current_user.is_authenticated or current_user.id != user_id:
+        raise Forbidden(
+            "Please sign in to the account that requested this verification, then follow the link again."
+        )
+
+    result = flask_mongo.db.users.update_one(
+        {
+            "_id": ObjectId(user_id),
+            "identities": {
+                "$elemMatch": {
+                    "identity_type": IdentityType.EMAIL,
+                    "identifier": email,
+                    "verified": {"$ne": True},
+                }
+            },
+        },
+        {"$set": {"identities.$.verified": True}},
+    )
+    already_verified = flask_mongo.db.users.find_one(
+        {
+            "_id": ObjectId(user_id),
+            "identities": {
+                "$elemMatch": {
+                    "identity_type": IdentityType.EMAIL,
+                    "identifier": email,
+                    "verified": True,
+                }
+            },
+        },
+        {"_id": 1},
+    )
+    if result.matched_count != 1 and not already_verified:
+        raise BadRequest(
+            "This email address is no longer pending verification on your account; please re-enter it to receive a new link."
+        )
+
+    _release_unverified_email_claims(email, keep_user_id=user_id)
+    current_user.refresh()
 
 
 @EMAIL_BLUEPRINT.route("/email")
@@ -838,6 +974,17 @@ def email_logged_in():
     if not email:
         raise BadRequest("No email found; please request a new token.")
 
+    # Verification links only confirm ownership of a contact email for the account that
+    # requested it, and only from a session already logged in to that account; they never
+    # log anyone in, so that following one cannot land the owner of the email in someone
+    # else's account
+    if data.get("intent") == "verify":
+        _verify_contact_email(email, data.get("user_id"))
+        if CONFIG.APP_URL:
+            return redirect(CONFIG.APP_URL, 307)
+        referer = request.headers.get("Referer", CONFIG.ROOT_PATH or "/")
+        return redirect(referer, 307)
+
     # A magic link always logs in as the owner of the email; log out any current user
     # so that the email is never attached to their account as a new identity
     if current_user.is_authenticated:
@@ -859,6 +1006,13 @@ def email_logged_in():
         ):
             create_account = AccountStatus.ACTIVE
 
+    # The owner of the email has now proven it, so release any unverified claims on it
+    # by other accounts before looking up the account to log in to
+    _release_unverified_email_claims(email)
+
+    # Only log in to an account on which the email is already verified: an unverified
+    # claim made concurrently with (i.e., after) the release above must not be verified
+    # by, or grant access to, the owner of the email
     find_create_or_modify_user(
         email,
         IdentityType.EMAIL,
@@ -866,6 +1020,7 @@ def email_logged_in():
         display_name=email,
         verified=True,
         create_account=create_account,
+        verified_only=True,
     )
 
     if CONFIG.APP_URL:
