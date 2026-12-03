@@ -34,6 +34,7 @@ from pydatalab.models.utils import (
     InlineSubstance,
     construct_location_hierarchy,
     generate_unique_refcode,
+    validate_block_id,
 )
 from pydatalab.models.versions import (
     CompareVersionsQuery,
@@ -574,6 +575,8 @@ def _check_incoming_block_types(
     """Validate the block types of an incoming `blocks_obj` against the stored blocks
     and the deployment's block availability settings.
 
+    - Every block ID (both the `blocks_obj` key and the block's own `block_id`, which
+      must agree) must match `BLOCK_ID_REGEX` (400 otherwise).
     - Every block must be a dict with a string `blocktype` (400 otherwise).
     - Existing blocks (those in `stored_payloads`) may not change their `blocktype` (400).
     - Existing blocks otherwise remain editable if their type becomes unavailable.
@@ -588,8 +591,16 @@ def _check_incoming_block_types(
 
     stored_payloads = stored_payloads or {}
     for block_id, block_data in blocks_obj.items():
+        try:
+            validate_block_id(block_id)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
         if not isinstance(block_data, dict) or not isinstance(block_data.get("blocktype"), str):
             raise BadRequest(f"Block {block_id!r} must be an object with a string 'blocktype'.")
+        if block_data.get("block_id", block_id) != block_id:
+            raise BadRequest(
+                f"Block ID {block_data.get('block_id')!r} does not match its key {block_id!r}."
+            )
 
         block_type = block_data["blocktype"]
         stored_block = stored_payloads.get(block_id)
@@ -1773,6 +1784,16 @@ def save_item():
     pending_block_creations: dict[str, object] = {}
     pending_block_updates: list[tuple[ObjectId, dict]] = []
     pending_block_deletions: list[ObjectId] = []
+
+    if "display_order" in updated_data:
+        display_order = updated_data["display_order"]
+        try:
+            if not isinstance(display_order, list) or not all(
+                validate_block_id(b) for b in display_order
+            ):
+                raise BadRequest("`display_order` must be a list of valid block IDs")
+        except ValueError as exc:
+            raise BadRequest(f"`display_order` must be a list of valid block IDs: {exc}") from exc
 
     if "blocks_obj" in updated_data:
         incoming_blocks = updated_data["blocks_obj"] or {}
