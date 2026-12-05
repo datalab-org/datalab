@@ -212,6 +212,18 @@ These credentials can then be provided via the `ORCID_OAUTH_CLIENT_ID` and `ORCI
 
 ## Remote filesystems
 
+!!! danger "Read the security policy before enabling remote filesystems"
+    Remote filesystems give every active user of the deployment indirect use of the *datalab* server's own access to other machines: its mounted volumes, and any SSH key and account it uses to reach instrument computers or file servers.
+    How safe this is depends heavily on the rest of the deployment (who can register and activate accounts, how the server is exposed, how the remote machines and accounts are set up), and it is difficult to lock down completely in software alone.
+
+    Before enabling this feature, read the [security policy](SECURITY.md), in particular the trust model and the operator responsibilities, and make sure that:
+
+    - only trusted users can register and be activated;
+    - each remote filesystem is scoped to the narrowest possible directory, accessed via a dedicated account with read-only access, and an SSH key that grants nothing else.
+    - the deployment is only reachable behind a VPN or an IP allowlist, not from the public internet, to enable defence in depth should an access bug arise.
+
+    If these conditions cannot be met, we recommend not configuring any remote filesystems.
+
 This package allows you to attach files from remote filesystems to samples and other entries.
 These filesystems can be configured in the config file with the [`REMOTE_FILESYSTEMS`][pydatalab.config.ServerConfig.REMOTE_FILESYSTEMS] option.
 In practice, these options should be set in a centralised deployment.
@@ -220,6 +232,15 @@ Currently, there are two mechanisms for accessing remote files:
 
 1. You can mount the filesystem locally and provide the path in your datalab config file. For example, for Cambridge Chemistry users, you will have to (connect to the ChemNet VPN and) mount the Grey Group backup servers on your local machine, then define these folders in your config.
 2. Access over SSH: alternatively, you can set up passwordless `ssh` access to a machine (e.g., using `citadel` as a proxy jump), and paths on that remote machine can be configured as separate filesystems. The filesystem metadata will be synced periodically, and any files attached in `datalab` will be downloaded and stored locally on the `pydatalab` server (with the file being kept younger than 1 hour old on each access).
+   Files are copied with `scp -s` (i.e., over the SFTP protocol), which requires OpenSSH 8.7 or later on the *datalab* server (the provided Docker images satisfy this) and the SFTP subsystem to be enabled on the remote machine.
+
+Any file inside a configured remote filesystem can be attached to an item by any active user, regardless of who created it, so do not configure a directory that holds data some users should not see.
+
+For locally-mounted filesystems, *datalab* never follows symbolic links below the configured directory (the configured directory itself may be a link): any file whose path contains a link cannot be attached or refreshed.
+This check is not possible for filesystems accessed over SSH, where symbolic links are followed, so a link inside the directory can point at any file that the SSH account can read.
+Anyone who can create links in a remote directory (e.g., users of the instrument computer) can therefore expose other files readable by that account.
+To guard against this, the SSH account should not be able to read anything outside the configured directory, e.g., a dedicated account whose filesystem permissions only grant access to that directory, or one confined to it with `ChrootDirectory` in `sshd_config`.
+Note that *datalab* also runs `tree` and `stat` on the remote machine over SSH (so the account cannot be restricted to SFTP only), and a chrooted account needs a shell and both of these programs inside the chroot.
 
 ## Customisation and branding
 
