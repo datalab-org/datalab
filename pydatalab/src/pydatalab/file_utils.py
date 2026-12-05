@@ -1,4 +1,5 @@
 import datetime
+import errno
 import hashlib
 import os
 import pathlib
@@ -6,6 +7,7 @@ import posixpath
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 from typing import Any
 
@@ -85,14 +87,36 @@ def _split_ssh_path(remote_path: str) -> tuple[str, str]:
     r"""Split a remote path of the form `ssh://hostname:/path/to/file` into
     its hostname and path components.
 
-    Spaces escaped as `\ ` (as produced by the directory listing in
-    `pydatalab.remote_filesystems._fix_tree_paths`) are unescaped, as the path
-    is never passed through a local shell.
+    The path is returned literally: any path in the directory listing format
+    must already have been converted (see `_unescape_listing_path`).
 
     """
     host_and_path = remote_path.removeprefix("ssh://")
     hostname, path = host_and_path.split(":", 1)
-    return hostname, path.replace(r"\ ", " ")
+    return hostname, path
+
+
+def _unescape_listing_path(path: str) -> str:
+    r"""Convert a path in the format used by the directory listing (and stored as
+    `File.source_path`) into a literal path.
+
+    In that format, spaces in directory names are escaped as `\ ` (see
+    `pydatalab.remote_filesystems._fix_tree_paths`), but the final component (the
+    file name) is literal. Only the directory part is unescaped, so that a file
+    name containing a literal `\ ` is preserved. Escaping inserts a backslash
+    before every space, so this is exact for directory names that themselves
+    contain `\ `.
+
+    """
+    head, tail = posixpath.split(path)
+    return posixpath.join(head.replace(r"\ ", " "), tail) if head else tail
+
+
+def _escape_listing_path(path: str) -> str:
+    """Convert a literal path into the directory listing format: the inverse of
+    `_unescape_listing_path`."""
+    head, tail = posixpath.split(path)
+    return posixpath.join(head.replace(" ", r"\ "), tail) if head else tail
 
 
 def _escape_sftp_glob(path: str) -> str:
@@ -118,19 +142,21 @@ def _validate_remote_relative_path(relative_path: str, root: "str | os.PathLike[
     the returned path (not the original), so that no `..` component is ever
     sent to the remote, where it could be resolved through a symlink.
 
-    Spaces escaped as `\ ` (as produced by the directory listing in
-    `pydatalab.remote_filesystems._fix_tree_paths`) are unescaped.
+    The path must be in the directory listing format, i.e., with spaces in
+    directory names escaped as `\ ` but a literal file name, which is how it is
+    sent by the UI and stored as `File.source_path` (see `_unescape_listing_path`).
 
     This also accepts paths stored by older versions of the directory listing
     for roots containing spaces, which started by climbing out of the root
     and back in (e.g., `../my\ root/XRD/file.txt` for the root `/data/my root`).
 
     Args:
-        relative_path: The path relative to the remote filesystem root.
+        relative_path: The path relative to the remote filesystem root, in the
+            directory listing format.
         root: The configured root path of the remote filesystem.
 
     Returns:
-        The normalised relative path, with spaces unescaped.
+        The normalised, literal relative path.
 
     Raises:
         BadRequest: If the path is empty, absolute, contains a null byte or
@@ -139,7 +165,7 @@ def _validate_remote_relative_path(relative_path: str, root: "str | os.PathLike[
     """
     if not isinstance(relative_path, str) or not relative_path or "\x00" in relative_path:
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
-    path = relative_path.replace(r"\ ", " ")
+    path = _unescape_listing_path(relative_path)
     if posixpath.isabs(path) or os.path.isabs(path):
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
 
@@ -152,31 +178,105 @@ def _validate_remote_relative_path(relative_path: str, root: "str | os.PathLike[
     return normalised
 
 
-def _check_local_remote_path_within_root(full_path: str, root: "str | os.PathLike[str]") -> None:
-    """For a locally-mounted remote filesystem, resolve symlinks and check that
-    the resolved path is still within the configured root.
+def _open_local_remote_file(root: "str | os.PathLike[str]", relative_path: str) -> int:
+    """Open a regular file beneath the root of a locally-mounted remote filesystem
+    without following any symlinks, and return its file descriptor.
+
+    Each component of the path is opened relative to the file descriptor of its
+    parent directory with `O_NOFOLLOW`, so any symlink below the root (including
+    one swapped in after an earlier check) makes the open fail, rather than
+    escape the root. The configured root itself may be a symlink.
+
+    Callers must stat and read the file through the returned descriptor (and close
+    it), rather than reopening the path.
+
+    Args:
+        root: The configured root path of the remote filesystem.
+        relative_path: The literal relative path, as returned by
+            `_validate_remote_relative_path`.
 
     Raises:
-        BadRequest: If the resolved path lies outside of the root.
+        FileNotFoundError: If the file does not exist.
+        BadRequest: If the path contains a symlink, or is not a regular file.
 
     """
-    resolved_root = pathlib.Path(os.path.realpath(root))
-    resolved_path = pathlib.Path(os.path.realpath(full_path))
-    if not resolved_path.is_relative_to(resolved_root):
-        raise BadRequest(f"Invalid remote file path: {full_path!r}")
+    parts = pathlib.PurePosixPath(relative_path).parts
+    if not parts or parts[0] == "/" or any(part in (".", "..") for part in parts):
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}")
+
+    no_follow = os.O_NOFOLLOW | os.O_CLOEXEC
+    dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in parts[:-1]:
+            next_dir_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | no_follow, dir_fd=dir_fd)
+            os.close(dir_fd)
+            dir_fd = next_dir_fd
+        # Non-blocking, so that opening e.g. a FIFO cannot hang the request
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | no_follow, dir_fd=dir_fd)
+    except OSError as exc:
+        if exc.errno == errno.ENOENT:
+            raise FileNotFoundError(f"Remote file not found: {relative_path!r}") from exc
+        # e.g., ELOOP for a symlink, ENOTDIR for a file used as a directory
+        raise BadRequest(f"Invalid remote file path: {relative_path!r}") from exc
+    finally:
+        os.close(dir_fd)
+
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise BadRequest(f"Remote path is not a regular file: {relative_path!r}")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _stat_local_remote_file(root: "str | os.PathLike[str]", relative_path: str) -> os.stat_result:
+    """Stat a file beneath a locally-mounted remote filesystem, without following
+    symlinks; see `_open_local_remote_file`."""
+    fd = _open_local_remote_file(root, relative_path)
+    try:
+        return os.fstat(fd)
+    finally:
+        os.close(fd)
+
+
+def _copy_from_descriptor(fd: int, dest: str) -> None:
+    """Copy the contents of an open file descriptor into `dest` (taking ownership
+    of, and closing, the descriptor)."""
+    pathlib.Path(dest).parent.mkdir(parents=False, exist_ok=True)
+    with os.fdopen(fd, "rb") as source, open(dest, "wb") as target:
+        shutil.copyfileobj(source, target)
+
+
+def _copy_local_remote_file(
+    root: "str | os.PathLike[str]", relative_path: str, dest: str
+) -> os.stat_result:
+    """Copy a file from beneath a locally-mounted remote filesystem into `dest`,
+    without following symlinks, returning the stat of the copied file taken from
+    the same file descriptor; see `_open_local_remote_file`."""
+    fd = _open_local_remote_file(root, relative_path)
+    try:
+        stat_result = os.fstat(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    _copy_from_descriptor(fd, dest)
+    return stat_result
 
 
 def _sync_file_with_remote(remote_path: str, src: str) -> None:
-    """Copy a file from a mounted volume or ssh-able remote to the
-    local file store.
+    """Copy a file from an ssh-able remote to the local file store.
+
+    Files from locally-mounted remotes are copied with `_copy_local_remote_file`
+    instead, which never follows symlinks.
 
     Arguments:
-        remote_path: The original location of the file.
+        remote_path: The original location of the file, as `ssh://hostname:/literal/path`.
         src: The local location of the file.
     """
-    if os.path.isfile(remote_path):
-        shutil.copy(remote_path, src)
-    elif remote_path.startswith("ssh://"):
+    if not remote_path.startswith("ssh://"):
+        raise RuntimeError(f"Not an ssh remote path: {remote_path!r}")
+    else:
         hostname, path = _split_ssh_path(remote_path)
         # Pass arguments as a list (no local shell) and force the SFTP protocol
         # with `-s`, so that the remote path is not interpreted by a remote shell either.
@@ -274,20 +374,10 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
         return file_info
 
     full_remote_path = os.path.join(remote.path, source_path)
+    max_age = datetime.timedelta(minutes=CONFIG.REMOTE_CACHE_MAX_AGE)
+
     if remote.hostname:
         full_remote_path = f"{remote.hostname}:{full_remote_path}"
-    else:
-        try:
-            _check_local_remote_path_within_root(full_remote_path, remote.path)
-        except BadRequest:
-            LOGGER.warning(
-                "Refusing to sync file %s with remote path %r outside of remote root",
-                file_id,
-                full_remote_path,
-            )
-            return file_info
-
-    if full_remote_path.startswith("ssh://"):
         # For ssh-able remotes, check age of the local file, rather than the last time the remote file was modified
         remote_timestamp = _call_remote_stat(full_remote_path)
         LOGGER.debug(
@@ -296,35 +386,45 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
             remote_timestamp,
             datetime.datetime.now(tz=datetime.timezone.utc) - remote_timestamp,
         )
+        if remote_timestamp > cached_timestamp + max_age:
+            LOGGER.debug("Updating file %s to latest version", file_info.source_path)
+            try:
+                _sync_file_with_remote(full_remote_path, file_info.location)  # type: ignore[arg-type]
+            except RuntimeError:
+                LOGGER.warning(
+                    "Unable to sync file %s with %s on server.",
+                    file_info.location,
+                    full_remote_path,
+                )
+                return file_info
+        else:
+            LOGGER.debug("File %s is recent enough, not updating", file_info.source_path)
 
     else:
+        # Stat and copy through a single descriptor, so the file cannot be swapped
+        # for a symlink between the two
         try:
-            stat_results = os.stat(full_remote_path)
-            remote_timestamp = datetime.datetime.fromtimestamp(
-                stat_results.st_mtime, tz=datetime.timezone.utc
-            )
-        except FileNotFoundError:
-            LOGGER.debug(
-                "Could not access remote file when checking for latest version: %s",
-                full_remote_path,
-            )
-            return file_info
-
-    if remote_timestamp > cached_timestamp + datetime.timedelta(
-        minutes=CONFIG.REMOTE_CACHE_MAX_AGE
-    ):
-        LOGGER.debug("Updating file %s to latest version", file_info.source_path)
-
-        try:
-            _sync_file_with_remote(full_remote_path, file_info.location)  # type: ignore[arg-type]
-        except RuntimeError:
+            fd = _open_local_remote_file(remote.path, source_path)
+        except (BadRequest, OSError) as exc:
             LOGGER.warning(
-                "Unable to sync file %s with %s on server.", file_info.location, full_remote_path
+                "Unable to access remote file %s when checking for latest version: %s",
+                full_remote_path,
+                exc,
             )
             return file_info
-
-    else:
-        LOGGER.debug("File %s is recent enough, not updating", file_info.source_path)
+        try:
+            remote_timestamp = datetime.datetime.fromtimestamp(
+                os.fstat(fd).st_mtime, tz=datetime.timezone.utc
+            )
+        except BaseException:
+            os.close(fd)
+            raise
+        if remote_timestamp > cached_timestamp + max_age:
+            LOGGER.debug("Updating file %s to latest version", file_info.source_path)
+            _copy_from_descriptor(fd, file_info.location)  # type: ignore[arg-type]
+        else:
+            os.close(fd)
+            LOGGER.debug("File %s is recent enough, not updating", file_info.source_path)
 
     if file_info.location is not None:
         local_stat_results = os.stat(file_info.location)
@@ -670,6 +770,8 @@ def add_file_from_remote_directory(
     extension = os.path.splitext(filename)[1]
 
     # generate the remote url, refusing anything that escapes the configured root
+    # `relative_path` comes from the directory listing (spaces in directories escaped),
+    # whereas `name` is literal, so the joined path is in the listing format
     remote_path = _validate_remote_relative_path(
         posixpath.join(relative_path.lstrip("/"), name), host.path
     )
@@ -688,10 +790,14 @@ def add_file_from_remote_directory(
     else:
         remote_toplevel_path = str(host.path)
         full_remote_path = os.path.join(remote_toplevel_path, remote_path)
-        _check_local_remote_path_within_root(full_remote_path, remote_toplevel_path)
-        # check that the path is valid and get the last modified time from the server
+        # check that the path is valid before creating any entries; the timestamp
+        # is updated from the copied file below
+        try:
+            stat_result = _stat_local_remote_file(host.path, remote_path)
+        except FileNotFoundError:
+            raise NotFound(f"Remote file {remote_path!r} not found.")
         remote_timestamp = datetime.datetime.fromtimestamp(
-            int(os.path.getmtime(full_remote_path)), tz=datetime.timezone.utc
+            int(stat_result.st_mtime), tz=datetime.timezone.utc
         )
 
     new_file_document = File(
@@ -712,8 +818,9 @@ def add_file_from_remote_directory(
         metadata={},
         representation=None,
         source_server_name=file_entry["toplevel_name"],
-        # this is the relative path from the given source_server_name (server directory)
-        source_path=remote_path,
+        # this is the relative path from the given source_server_name (server directory),
+        # stored in the directory listing format (spaces in directory names escaped)
+        source_path=_escape_listing_path(remote_path),
         # last modified time as provided from the remote server. May by different than last_modified if the two servers times are not synchrotronized.
         last_modified_remote=remote_timestamp,
         # Whether this file will update (if changes have occured) on access
@@ -732,7 +839,20 @@ def add_file_from_remote_directory(
     new_directory = os.path.join(CONFIG.FILE_DIRECTORY, str(inserted_id))
     new_file_location = os.path.join(new_directory, filename)
     pathlib.Path(new_directory).mkdir(exist_ok=True)
-    _sync_file_with_remote(full_remote_path, new_file_location)
+    try:
+        if host.hostname:
+            _sync_file_with_remote(full_remote_path, new_file_location)
+        else:
+            # Take the timestamp from the same descriptor as the copied contents
+            stat_result = _copy_local_remote_file(host.path, remote_path, new_file_location)
+            remote_timestamp = datetime.datetime.fromtimestamp(
+                int(stat_result.st_mtime), tz=datetime.timezone.utc
+            )
+    except BaseException:
+        # e.g., the file was replaced by a symlink after the check above
+        file_collection.delete_one({"_id": inserted_id})
+        shutil.rmtree(new_directory, ignore_errors=True)
+        raise
     hashes, size_bytes = compute_file_hashes_and_sizes(new_file_location)
 
     updated_file_entry = file_collection.find_one_and_update(
@@ -743,6 +863,7 @@ def add_file_from_remote_directory(
                 "url_path": new_file_location,
                 "checksums": hashes,
                 "size": size_bytes,
+                "last_modified_remote": remote_timestamp,
             }
         },
         return_document=ReturnDocument.AFTER,

@@ -236,8 +236,8 @@ Currently, there are two mechanisms for accessing remote files:
 
 Any file inside a configured remote filesystem can be attached to an item by any active user, regardless of who created it, so do not configure a directory that holds data some users should not see.
 
-Symbolic links inside a remote filesystem are followed.
-For locally-mounted filesystems, *datalab* resolves links and refuses any file whose target lies outside the configured directory, but this check is not possible for filesystems accessed over SSH, where a link inside the directory can point at any file that the SSH account can read.
+For locally-mounted filesystems, *datalab* never follows symbolic links below the configured directory (the configured directory itself may be a link): any file whose path contains a link cannot be attached or refreshed.
+This check is not possible for filesystems accessed over SSH, where symbolic links are followed, so a link inside the directory can point at any file that the SSH account can read.
 Anyone who can create links in a remote directory (e.g., users of the instrument computer) can therefore expose other files readable by that account.
 To guard against this, the SSH account should not be able to read anything outside the configured directory, e.g., a dedicated account whose filesystem permissions only grant access to that directory, or one confined to it with `ChrootDirectory` in `sshd_config`.
 Note that *datalab* also runs `tree` and `stat` on the remote machine over SSH (so the account cannot be restricted to SFTP only), and a chrooted account needs a shell and both of these programs inside the chroot.
