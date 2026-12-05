@@ -1222,3 +1222,37 @@ def test_sync_local_remote_file_uses_single_descriptor(
         file_utils._check_and_sync_file(file_info, ObjectId())
 
     assert location.read_text() == "new"
+
+
+def test_copy_from_descriptor_closes_on_failure(tmp_path):
+    """The source descriptor must be closed even if the destination cannot be created."""
+    from pydatalab.file_utils import _copy_from_descriptor
+
+    source = tmp_path / "source.txt"
+    source.write_text("contents")
+    fd = os.open(source, os.O_RDONLY)
+
+    with pytest.raises(FileNotFoundError):
+        _copy_from_descriptor(fd, str(tmp_path / "missing" / "dir" / "dest.txt"))
+
+    with pytest.raises(OSError):
+        os.fstat(fd)
+
+
+def test_sync_local_remote_file_copy_failure(app, local_spaces_remote, tmp_path):
+    """A refresh that cannot write its destination keeps the cached file info, rather
+    than raising, and does not leak the source descriptor."""
+    from bson import ObjectId
+
+    from pydatalab.file_utils import _check_and_sync_file
+
+    file_info = _stale_remote_file(
+        local_spaces_remote.name, r"sub\ dir/file name.txt", tmp_path / "store" / "x.txt"
+    )
+    file_info.location = str(tmp_path / "missing" / "dir" / "x.txt")
+
+    n_fds_before = len(os.listdir("/proc/self/fd"))
+    with app.test_request_context():
+        assert _check_and_sync_file(file_info, ObjectId()) == file_info
+    assert len(os.listdir("/proc/self/fd")) == n_fds_before
+    assert not (tmp_path / "missing").exists()

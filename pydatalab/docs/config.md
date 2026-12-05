@@ -216,7 +216,7 @@ These credentials can then be provided via the `ORCID_OAUTH_CLIENT_ID` and `ORCI
     Remote filesystems give every active user of the deployment indirect use of the *datalab* server's own access to other machines: its mounted volumes, and any SSH key and account it uses to reach instrument computers or file servers.
     How safe this is depends heavily on the rest of the deployment (who can register and activate accounts, how the server is exposed, how the remote machines and accounts are set up), and it is difficult to lock down completely in software alone.
 
-    Before enabling this feature, read the [security policy](SECURITY.md), in particular the trust model and the operator responsibilities, and make sure that:
+    Before enabling this feature, read the [security policy](https://github.com/datalab-org/datalab/blob/main/SECURITY.md), in particular the trust model and the operator responsibilities, and make sure that:
 
     - only trusted users can register and be activated;
     - each remote filesystem is scoped to the narrowest possible directory, accessed via a dedicated account with read-only access, and an SSH key that grants nothing else.
