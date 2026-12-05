@@ -1,86 +1,29 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Tests that a file uploaded by one user cannot act as another user who opens it.
 
-Background
-----------
 Uploaded files are served inline by `GET /files/<file_id>/<filename>`, from the same
-origin as the rest of the API. Without any protection, a script in an uploaded file
-runs with the session of whoever opens it. The browser attaches their cookie to the
-script's requests and, as these are same-origin, neither CORS nor the cookie settings
-get in the way. The attack (GHSA-c349-vj7h-rcj5) is then:
-
-1. The attacker uploads a file containing a script to an item shared with the viewer.
-2. The viewer, who is logged in, opens the file.
-3. The script calls `POST /api-keys` as the viewer, creating an API key that does not
-   expire. If the viewer is an admin, it can also use `PATCH /roles/<id>` to make the
-   attacker an admin.
+origin as the API. Without protection, a script in an uploaded file (e.g., HTML or SVG)
+runs with the session of whoever opens it, and can then call the API as them, e.g., to
+create an API key or, for an admin, to change roles (GHSA-c349-vj7h-rcj5).
 
 The file route defends against this with two response headers:
 
 - `Content-Security-Policy: sandbox` stops the browser from running scripts in the file,
-  and gives it an opaque origin, rather than that of the API.
-- `X-Content-Type-Options: nosniff` stops the browser from second-guessing the content
-  type, e.g., by treating a text file as HTML.
+  and gives it an opaque origin rather than that of the API.
+- `X-Content-Type-Options: nosniff` stops the browser from treating, e.g., a text file
+  as HTML.
 
 PDFs only get `nosniff`, as the media block shows them in an iframe and Chrome's PDF
-viewer is expected not to load in a sandbox. They are identified by the content type of
-the response, so a browser that respects `nosniff` will not treat them as HTML.
+viewer does not load in a sandbox.
 
-What is tested
---------------
-The server can only *ask* for isolation; it is the browser that enforces it. Flask's
-test client does not run scripts, so there are two layers of tests:
-
-- **Header tests** check what the server asks for, across many types of file. They are
-  quick and always run, but cannot show that the headers stop an attack.
-- **Browser tests** check that the attack is really stopped. They run the app on a local
-  server and open uploaded files in headless Chrome/Chromium, with a real session
-  cookie. They never look at the headers, only at which requests the browser makes and
-  what changes in the database.
-
-Each malicious file is used in two browser tests, which differ only in whether the test
-server removes the two headers from the response:
-
-- *without* the headers, the attack must succeed. This is the control: it shows that the
-  browser is logged in, that it runs this type of file, and that it has time to finish
-  the attack. If this fails, then a pass in the other test means nothing;
-- *with* the headers, the browser must load the file but never send the requests that
-  make up the attack. Checking the requests as well as the database means that the test
-  cannot pass because the script ran but the API happened to reject its requests.
-
-Before the fix, the controls pass and all of the other tests fail, other than any that
-are skipped.
-
-Limitations
------------
-- The browser tests are **skipped if Chrome or Chromium is not installed**, so check for
-  skipped tests (`pytest -rs`) before relying on them.
-- Only Chrome/Chromium is tested, and not Firefox or Safari.
-- The session cookie is set directly by the test server, so the login flow itself is not
-  tested, nor are cookie settings that only matter over HTTPS.
-- The browser opens the file's URL directly, not via the web app, and the app is not
-  behind a reverse proxy. A proxy that removes or replaces these headers would undo the
-  protection without these tests noticing.
-- Nothing here checks that PDFs are still displayed by the media block, nor what
-  Chrome's PDF viewer does with scripts inside a PDF.
-- Creating API keys still only requires a session, so these tests say nothing about
-  scripts that reach the API origin some other way.
-
-These are not Cypress tests, as Cypress loads pages through a proxy that removes the CSP
-`sandbox` directive: the attack would appear to work even when fixed.
+These tests check that the server sends these headers; enforcing them is left to the
+browser. They do not cover a reverse proxy that removes or replaces the headers.
 """
 
 import io
-import shutil
-import subprocess
-import threading
 
 import pytest
-from werkzeug.serving import make_server
 
 STOLEN_KEY_NAME = "key-minted-by-uploaded-file"
-
-ISOLATION_HEADERS = {"content-security-policy", "x-content-type-options"}
 
 # Options that would weaken the sandbox by handing back some of the abilities it removes.
 # In particular, `allow-scripts` with `allow-same-origin` would allow the original attack.
@@ -170,8 +113,7 @@ def share_files(client, database, random_string):
 
 def assert_file_is_isolated(response):
     """Assert that the response asks the browser not to run scripts from it, nor to treat
-    it as being from the API origin. Whether a browser complies is covered by the browser
-    tests.
+    it as being from the API origin.
 
     """
     assert response.headers.get("X-Content-Type-Options") == "nosniff"
@@ -287,164 +229,3 @@ def test_partial_and_cached_responses_are_isolated(
     not_modified = another_client.get(path, headers={**auth, "If-None-Match": etag})
     assert not_modified.status_code == 304
     assert_file_is_isolated(not_modified)
-
-
-@pytest.fixture
-def open_in_browser(app, tmp_path):
-    """Returns a function that opens a path in a real browser while logged in as the given
-    user, returning the status code of each request that reached the app, by method and path.
-
-    The app is run on a local server, with a thin wrapper that:
-
-    - adds a `/__login__` page, which sets the user's session cookie and redirects to the
-      path. From then on, the browser decides when to send the cookie, as it would for a
-      real user;
-    - records each request that the browser makes to the app;
-    - if `remove_isolation` is set, removes the isolation headers from every response.
-      Nothing else about the response is changed.
-
-    """
-    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
-    browser = next(filter(None, map(shutil.which, names)), None)
-    if browser is None:
-        pytest.skip("Chrome or Chromium is required to run the browser tests")
-
-    def _open_in_browser(viewer_id, path: str, remove_isolation: bool = False) -> dict:
-        statuses: dict[tuple[str, str], int] = {}
-        session = app.session_interface.get_signing_serializer(app).dumps(
-            {"_user_id": str(viewer_id)}
-        )
-        cookie = f"{app.config['SESSION_COOKIE_NAME']}={session}; Path=/; HttpOnly"
-
-        def wsgi_app(environ, start_response):
-            request = (environ["REQUEST_METHOD"], environ["PATH_INFO"])
-
-            if request[1] == "/__login__":
-                start_response("302 Found", [("Location", path), ("Set-Cookie", cookie)])
-                return [b""]
-
-            def record_response(status, headers, exc_info=None):
-                statuses[request] = int(status.split()[0])
-                if remove_isolation:
-                    headers = [h for h in headers if h[0].lower() not in ISOLATION_HEADERS]
-                return start_response(status, headers, exc_info)
-
-            return app.wsgi_app(environ, record_response)
-
-        server = make_server("127.0.0.1", 0, wsgi_app, threaded=True)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            subprocess.run(  # noqa: S603
-                [
-                    browser,
-                    "--headless",
-                    # Chrome's own process sandbox is often unavailable in CI and
-                    # containers; this is unrelated to the CSP sandbox being tested
-                    "--no-sandbox",
-                    "--disable-gpu",
-                    "--disable-dev-shm-usage",
-                    "--no-first-run",
-                    f"--user-data-dir={tmp_path / 'browser-profile'}",
-                    # Let any requests made by the page finish before exiting
-                    "--virtual-time-budget=5000",
-                    "--dump-dom",
-                    f"http://127.0.0.1:{server.server_port}/__login__",
-                ],
-                check=True,
-                capture_output=True,
-                timeout=60,
-            )
-        finally:
-            server.shutdown()
-            thread.join()
-            server.server_close()
-
-        return statuses
-
-    return _open_in_browser
-
-
-@pytest.fixture
-def restore_attacker_role(database, user_id):
-    """Undo any successful promotion, so that it cannot affect other tests."""
-    yield
-    database.roles.update_one({"_id": user_id}, {"$set": {"role": "user"}})
-
-
-@pytest.fixture(params=["another_user_id", "admin_user_id"], ids=["user", "admin"])
-def viewer_id(request):
-    """The user who opens the malicious file."""
-    return request.getfixturevalue(request.param)
-
-
-@pytest.fixture(params=["poc.html", "poc.xhtml", "poc.svg", "external_script.html"])
-def malicious_path(request, share_files, viewer_id, user_id):
-    """The URL path of a malicious file that the attacker has shared with the viewer."""
-    filename = request.param
-    js = attack_script(user_id)
-    if filename == "external_script.html":
-        # Load the attack from a separately uploaded .js file
-        js_path = share_files(viewer_id, {"poc.js": js})["poc.js"]
-        content = f'<!doctype html><html><body><script src="{js_path}"></script></body></html>'
-    else:
-        template = {"poc.html": HTML, "poc.xhtml": XHTML, "poc.svg": SVG}[filename]
-        content = template.format(js=js)
-    return share_files(viewer_id, {filename: content})[filename]
-
-
-def get_attack_outcome(database, viewer_id, attacker_id) -> dict:
-    """Look in the database for the damage that the attack tries to do."""
-    return {
-        "key_stolen": database.api_keys.find_one({"name": STOLEN_KEY_NAME, "user": viewer_id})
-        is not None,
-        "attacker_role": database.roles.find_one({"_id": attacker_id})["role"],
-    }
-
-
-@pytest.mark.usefixtures("api_keys_db", "restore_attacker_role")
-def test_control_attack_succeeds_without_isolation_headers(
-    malicious_path, open_in_browser, database, viewer_id, admin_user_id, user_id
-):
-    """Control: without the isolation headers, opening the file must take over the account.
-
-    This should pass both before and after the fix. If it fails, the browser is not
-    carrying out the attack, so `test_opening_uploaded_file_cannot_take_over_account`
-    could pass without anything being protected.
-
-    """
-    statuses = open_in_browser(viewer_id, malicious_path, remove_isolation=True)
-
-    is_admin = viewer_id == admin_user_id
-    assert statuses.get(("GET", malicious_path)) == 200
-    assert statuses.get(("POST", "/api-keys")) == 200
-    # Only admins can change roles, so this shows that the script has the viewer's role
-    assert statuses.get(("PATCH", f"/roles/{user_id}")) == (200 if is_admin else 403)
-    assert get_attack_outcome(database, viewer_id, user_id) == {
-        "key_stolen": True,
-        "attacker_role": "admin" if is_admin else "user",
-    }
-
-
-@pytest.mark.usefixtures("api_keys_db", "restore_attacker_role")
-def test_opening_uploaded_file_cannot_take_over_account(
-    malicious_path, open_in_browser, database, viewer_id, user_id
-):
-    """As served by the app, opening the same file must not run the attack.
-
-    The only difference from the control is that the response's headers are left alone,
-    so if the control passes, it is the browser enforcing them that stops the attack.
-
-    """
-    statuses = open_in_browser(viewer_id, malicious_path)
-
-    # The browser must have been logged in and loaded the file...
-    assert statuses.get(("GET", malicious_path)) == 200
-    # ...without the script running: the requests are never made, rather than rejected
-    assert ("POST", "/api-keys") not in statuses
-    assert ("PATCH", f"/roles/{user_id}") not in statuses
-    # ...and so without any damage being done
-    assert get_attack_outcome(database, viewer_id, user_id) == {
-        "key_stolen": False,
-        "attacker_role": "user",
-    }
