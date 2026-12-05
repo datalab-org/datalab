@@ -3,6 +3,7 @@ import hashlib
 import os
 import pathlib
 import posixpath
+import re
 import shlex
 import shutil
 import subprocess
@@ -97,28 +98,61 @@ def _split_ssh_path(remote_path: str) -> tuple[str, str]:
     return hostname, path.replace(r"\ ", " ")
 
 
-def _validate_remote_relative_path(relative_path: str) -> str:
-    """Check that a path relative to a configured remote filesystem cannot
-    escape that filesystem, i.e., it is not absolute and contains no `..`
-    components.
+def _escape_sftp_glob(path: str) -> str:
+    r"""Escape the glob metacharacters `\`, `*`, `?`, `[` and `]` in a remote path.
+
+    In SFTP mode (`scp -s`), scp expands the remote source path as a glob
+    pattern on the client side, unescaping any backslashes as it goes.
+    Without escaping, a path component such as `\.\.` would be expanded to
+    `..` (escaping the configured root, despite passing the lexical checks in
+    `_validate_remote_relative_path`), and names such as `a[1].txt` or `b*.txt`
+    would copy a different file, or several.
+
+    """
+    return re.sub(r"([\\*?\[\]])", r"\\\1", path)
+
+
+def _validate_remote_relative_path(relative_path: str, root: "str | os.PathLike[str]") -> str:
+    r"""Normalise a path relative to the root of a configured remote filesystem,
+    refusing any path that would escape that root.
+
+    The path is resolved lexically against the root and the result is returned
+    relative to it, with any `.` and `..` components removed. Callers must use
+    the returned path (not the original), so that no `..` component is ever
+    sent to the remote, where it could be resolved through a symlink.
+
+    Spaces escaped as `\ ` (as produced by the directory listing in
+    `pydatalab.remote_filesystems._fix_tree_paths`) are unescaped.
+
+    This also accepts paths stored by older versions of the directory listing
+    for roots containing spaces, which started by climbing out of the root
+    and back in (e.g., `../my\ root/XRD/file.txt` for the root `/data/my root`).
 
     Args:
         relative_path: The path relative to the remote filesystem root.
+        root: The configured root path of the remote filesystem.
 
     Returns:
-        The normalised relative path.
+        The normalised relative path, with spaces unescaped.
 
     Raises:
-        BadRequest: If the path is absolute or attempts to traverse outside of the root.
+        BadRequest: If the path is empty, absolute, contains a null byte or
+            resolves to the root itself or anywhere outside of it.
 
     """
-    if not relative_path or posixpath.isabs(relative_path) or os.path.isabs(relative_path):
+    if not isinstance(relative_path, str) or not relative_path or "\x00" in relative_path:
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
-    if any(part == ".." for part in pathlib.PurePosixPath(relative_path).parts):
+    path = relative_path.replace(r"\ ", " ")
+    if posixpath.isabs(path) or os.path.isabs(path):
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
-    if "\x00" in relative_path:
+
+    normalised_root = posixpath.normpath(str(root))
+    normalised = posixpath.relpath(
+        posixpath.normpath(posixpath.join(normalised_root, path)), normalised_root
+    )
+    if normalised in (".", "..") or normalised.startswith("../"):
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
-    return posixpath.normpath(relative_path)
+    return normalised
 
 
 def _check_local_remote_path_within_root(full_path: str, root: "str | os.PathLike[str]") -> None:
@@ -149,7 +183,9 @@ def _sync_file_with_remote(remote_path: str, src: str) -> None:
         hostname, path = _split_ssh_path(remote_path)
         # Pass arguments as a list (no local shell) and force the SFTP protocol
         # with `-s`, so that the remote path is not interpreted by a remote shell either.
-        scp_command = ["scp", "-s", "--", f"{hostname}:{path}", src]
+        # scp expands the remote path as a glob in SFTP mode, so it must be escaped
+        # to be treated literally.
+        scp_command = ["scp", "-s", "--", f"{hostname}:{_escape_sftp_glob(path)}", src]
 
         pathlib.Path(src).parent.mkdir(parents=False, exist_ok=True)
 
@@ -231,7 +267,7 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
         return file_info
 
     try:
-        source_path = _validate_remote_relative_path(file_info.source_path)
+        source_path = _validate_remote_relative_path(file_info.source_path, remote.path)
     except BadRequest:
         LOGGER.warning(
             "Refusing to sync file %s with invalid remote path %r",
@@ -631,10 +667,15 @@ def add_file_from_remote_directory(
         raise BadRequest(f"Invalid remote file path: {relative_path!r}")
 
     filename = secure_filename(name)
+    if not filename:
+        # e.g., `*` or `...`: there is no safe local name to store a copy under
+        raise BadRequest(f"Cannot attach remote file with name {name!r}")
     extension = os.path.splitext(filename)[1]
 
     # generate the remote url, refusing anything that escapes the configured root
-    remote_path = _validate_remote_relative_path(posixpath.join(relative_path.lstrip("/"), name))
+    remote_path = _validate_remote_relative_path(
+        posixpath.join(relative_path.lstrip("/"), name), host.path
+    )
 
     # If we are dealing with a truly remote host
     remote_timestamp: datetime.datetime | None = None
