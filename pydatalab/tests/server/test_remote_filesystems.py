@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess as sp
@@ -153,8 +154,14 @@ def test_scp_escape_spaces():
 FAKE_SSH = """#!/bin/sh
 printf '%s\\n' "$@" > "$FAKE_SSH_LOG"
 case "$3" in
-  stat*) echo 0 ;;
-  *) echo '[{"type": "directory", "name": "/remote", "contents": []}]' ;;
+  stat*) echo "${FAKE_STAT_MTIME:-0}" ;;
+  *)
+    if [ -n "$FAKE_TREE_JSON" ]; then
+      cat "$FAKE_TREE_JSON"
+    else
+      echo '[{"type": "directory", "name": "/remote", "contents": []}]'
+    fi
+    ;;
 esac
 """
 
@@ -261,27 +268,91 @@ def test_remote_tree_quotes_path(fake_ssh_tools, tmp_path):
     ]
 
 
+@pytest.mark.parametrize("root", ["/data/root", "/data/root/", "/data/my root", "data/root"])
 @pytest.mark.parametrize(
     "relative_path",
-    ["/etc/passwd", "../outside", "a/../../outside", "a/b/..", "..", "", "a\x00b"],
+    [
+        "/etc/passwd",
+        "../outside",
+        "a/../../outside",
+        "..",
+        "",
+        "a\x00b",
+        # resolve to the root itself, which is not a file
+        ".",
+        "./",
+        "a/..",
+        "a/b/../..",
+        # absolute, also once escaped spaces are removed
+        "/data/root/file.txt",
+        r"/data/my\ root/file.txt",
+        # siblings of the root that share its name as a prefix
+        "../root2/file.txt",
+        "../my root2/file.txt",
+        r"../my\ root2/file.txt",
+        # deep traversal
+        "../../../../../../../../etc/passwd",
+        "a/b/c/../../../../outside",
+    ],
 )
-def test_validate_remote_relative_path_rejects(relative_path):
+def test_validate_remote_relative_path_rejects(relative_path, root):
     from werkzeug.exceptions import BadRequest
 
     from pydatalab.file_utils import _validate_remote_relative_path
 
     with pytest.raises(BadRequest):
-        _validate_remote_relative_path(relative_path)
+        _validate_remote_relative_path(relative_path, root)
+
+
+@pytest.mark.parametrize("relative_path", [None, 1, b"file.txt", ["file.txt"]])
+def test_validate_remote_relative_path_rejects_non_strings(relative_path):
+    from werkzeug.exceptions import BadRequest
+
+    from pydatalab.file_utils import _validate_remote_relative_path
+
+    with pytest.raises(BadRequest):
+        _validate_remote_relative_path(relative_path, "/data/root")
 
 
 @pytest.mark.parametrize(
-    "relative_path,expected",
-    [("file.txt", "file.txt"), ("a/b/file.txt", "a/b/file.txt"), ("a//./b", "a/b")],
+    "relative_path,root,expected",
+    [
+        ("file.txt", "/data/root", "file.txt"),
+        ("a/b/file.txt", "/data/root", "a/b/file.txt"),
+        ("a//./b", "/data/root", "a/b"),
+        ("a/b/file.txt", "data/root", "a/b/file.txt"),
+        ("a/b/file.txt", "/", "a/b/file.txt"),
+        # `..` that stays inside the root is resolved away rather than rejected, so
+        # that it is never sent to the remote (where it could be followed through a
+        # symlink, e.g., `link/..` is the parent of the link's *target*)
+        ("a/b/..", "/data/root", "a"),
+        ("link/../secret.txt", "/data/root", "secret.txt"),
+        # spaces escaped by the directory listing are unescaped
+        (r"dir\ with\ spaces/file name.txt", "/data/root", "dir with spaces/file name.txt"),
+        # paths stored by older versions of the directory listing for roots with
+        # spaces climbed out of the root and back in with escaped spaces
+        (r"../my\ root/XRD/file.txt", "/data/my root", "XRD/file.txt"),
+        (r"../my\ root/XRD\ dir/file name.txt", "/data/my root", "XRD dir/file name.txt"),
+        (r"../my\ root/XRD/file.txt", "/data/my root/", "XRD/file.txt"),
+        (r"../../data\ dir/my\ root/x.txt", "/data dir/my root", "x.txt"),
+        # backslashes and glob characters are kept literally here: `\.\.` is a
+        # directory literally named `\.\.` and is only made safe for scp by
+        # `_escape_sftp_glob`
+        (r"\.\./secret.txt", "/data/root", r"\.\./secret.txt"),
+        ("a[1].txt", "/data/root", "a[1].txt"),
+        ("*", "/data/root", "*"),
+        ("...", "/data/root", "..."),
+        ("..file", "/data/root", "..file"),
+    ],
 )
-def test_validate_remote_relative_path_accepts(relative_path, expected):
+def test_validate_remote_relative_path_accepts(relative_path, root, expected):
     from pydatalab.file_utils import _validate_remote_relative_path
 
-    assert _validate_remote_relative_path(relative_path) == expected
+    validated = _validate_remote_relative_path(relative_path, root)
+    assert validated == expected
+    assert not os.path.isabs(validated)
+    assert ".." not in Path(validated).parts
+    assert "." not in Path(validated).parts
 
 
 def test_local_remote_symlink_escape(tmp_path):
@@ -376,3 +447,486 @@ def test_add_remote_file_requires_item_write_access(
     assert response.status_code == 404, response.json
 
     assert database.files.count_documents({}) == n_files_before
+
+
+# Regression tests for the follow-up review of GHSA-rh23-7qgc-2qvv:
+#
+# - in SFTP mode, scp expands the remote path as a glob (and unescapes `\`), so
+#   a validated path such as `\.\./secret.txt` would still escape the root unless
+#   glob metacharacters are escaped;
+# - the directory listing must produce paths that pass validation for roots with
+#   spaces, and paths stored by older listings for such roots must keep working.
+
+GLOB_SPECIAL_NAMES = [
+    r"\.\./secret.txt",
+    r"\.\.",
+    "a[1].txt",
+    "[!a]*",
+    "b*.txt",
+    "c?.txt",
+    r"d\e.txt",
+    "e].txt",
+    r"f\*.txt",
+    r"g\\.txt",
+    "trailing\\",
+]
+
+
+def _glob_unescape(pattern: str) -> str:
+    """Undo backslash escaping as `glob(3)` does when matching a pattern."""
+    return re.sub(r"\\(.)", r"\1", pattern)
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("/data/plain file.txt", "/data/plain file.txt"),
+        # shell metacharacters are not glob metacharacters, and must be left alone
+        ("/data/x;touch${IFS}y;#'\"`~{a,b}$(z)&|<>", "/data/x;touch${IFS}y;#'\"`~{a,b}$(z)&|<>"),
+        (r"/data/\.\./secret.txt", r"/data/\\.\\./secret.txt"),
+        ("/data/a[1].txt", r"/data/a\[1\].txt"),
+        ("/data/b*.txt", r"/data/b\*.txt"),
+        ("/data/c?.txt", r"/data/c\?.txt"),
+        (r"/data/d\e.txt", r"/data/d\\e.txt"),
+        ("/data/e].txt", r"/data/e\].txt"),
+        (r"/data/\*", r"/data/\\\*"),
+    ],
+)
+def test_escape_sftp_glob(path, expected):
+    from pydatalab.file_utils import _escape_sftp_glob
+
+    assert _escape_sftp_glob(path) == expected
+
+
+@pytest.mark.parametrize("name", GLOB_SPECIAL_NAMES)
+def test_escape_sftp_glob_round_trips(name):
+    """Escaping must be lossless (glob unescapes it back to the literal path) and
+    complete (no unescaped glob metacharacter remains)."""
+    from pydatalab.file_utils import _escape_sftp_glob
+
+    escaped = _escape_sftp_glob(name)
+    assert _glob_unescape(escaped) == name
+    # With the escaped pairs removed, no metacharacter may remain
+    assert not re.search(r"[\\*?\[\]]", re.sub(r"\\.", "", escaped))
+
+
+@pytest.mark.parametrize("name", GLOB_SPECIAL_NAMES)
+def test_scp_sync_escapes_glob_characters(fake_ssh_tools, tmp_path, name):
+    from pydatalab.file_utils import _escape_sftp_glob, _sync_file_with_remote
+
+    dest = tmp_path / "store" / "file"
+    _sync_file_with_remote(f"ssh://fake.host:/data/my root/{name}", str(dest))
+
+    args = fake_ssh_tools["scp"]()
+    assert args == ["-s", "--", f"fake.host:/data/my root/{_escape_sftp_glob(name)}", str(dest)]
+    assert _glob_unescape(args[2]) == f"fake.host:/data/my root/{name}"
+
+
+def _tree_output(root: str) -> list[dict]:
+    """Mimic the output of `tree -Jsf <root>`, which reports full paths."""
+    return [
+        {
+            "type": "directory",
+            "name": root,
+            "contents": [
+                {"type": "file", "name": f"{root}/top.txt", "size": 1, "time": "1700000000"},
+                {
+                    "type": "directory",
+                    "name": f"{root}/XRD dir",
+                    "size": 4096,
+                    "time": "1700000000",
+                    "contents": [
+                        {
+                            "type": "file",
+                            "name": f"{root}/XRD dir/a[1].txt",
+                            "size": 1,
+                            "time": "1700000000",
+                        },
+                        {
+                            "type": "file",
+                            "name": f"{root}/XRD dir/b c*.txt",
+                            "size": 1,
+                            "time": "1700000000",
+                        },
+                        {
+                            "type": "directory",
+                            "name": f"{root}/XRD dir/sub",
+                            "size": 4096,
+                            "time": "1700000000",
+                            "contents": [
+                                {
+                                    "type": "file",
+                                    "name": f"{root}/XRD dir/sub/d e.txt",
+                                    "size": 1,
+                                    "time": "1700000000",
+                                },
+                                {"error": "opening dir"},
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        {"type": "report", "directories": 2, "files": 4},
+    ]
+
+
+def _flatten_listing(entries: list[dict]) -> dict[str, dict]:
+    """Map the real path (relative to the root) of every file in a listing to its entry."""
+    files = {}
+    for entry in entries:
+        if "error" in entry:
+            continue
+        if entry["type"] == "directory":
+            files.update(_flatten_listing(entry["contents"]))
+        else:
+            relative_path = entry["relative_path"].replace(r"\ ", " ").strip("/")
+            files[f"{relative_path}/{entry['name']}".lstrip("/")] = entry
+    return files
+
+
+@pytest.mark.parametrize("root", ["/data/my root", "/data/root", "/my data/my root", "/"])
+def test_fix_tree_paths(root):
+    from pydatalab.remote_filesystems import _fix_tree_paths
+
+    contents = _tree_output(root.rstrip("/"))[0]["contents"]
+    _fix_tree_paths(contents, root)
+
+    top, xrd = contents
+    assert (top["name"], top["relative_path"]) == ("top.txt", "/")
+    assert (xrd["name"], xrd["relative_path"]) == ("XRD dir", "/")
+    a, bc, sub = xrd["contents"]
+    assert (a["name"], a["relative_path"]) == ("a[1].txt", r"/XRD\ dir/")
+    assert (bc["name"], bc["relative_path"]) == ("b c*.txt", r"/XRD\ dir/")
+    assert (sub["name"], sub["relative_path"]) == ("sub", r"/XRD\ dir/")
+    de, error = sub["contents"]
+    assert (de["name"], de["relative_path"]) == ("d e.txt", r"/XRD\ dir/sub/")
+    assert error == {"error": "opening dir"}
+
+
+@pytest.mark.parametrize("root", ["/data/my root", "/data/my root/", "/my data/my root", "/"])
+def test_listing_paths_validate_to_real_paths(root):
+    """Every file in a directory listing must pass validation, and resolve to
+    its real location, when sent back unchanged by the UI."""
+    from pydatalab.file_utils import _validate_remote_relative_path
+    from pydatalab.remote_filesystems import _fix_tree_paths
+
+    contents = _tree_output(root.rstrip("/"))[0]["contents"]
+    _fix_tree_paths(contents, root)
+
+    files = _flatten_listing(contents)
+    assert sorted(files) == [
+        "XRD dir/a[1].txt",
+        "XRD dir/b c*.txt",
+        "XRD dir/sub/d e.txt",
+        "top.txt",
+    ]
+    for real_path, entry in files.items():
+        sent_path = os.path.join(entry["relative_path"].lstrip("/"), entry["name"])
+        assert _validate_remote_relative_path(sent_path, root) == real_path
+
+
+SSH_ROOT = "/remote data/my root"
+
+
+@pytest.fixture
+def ssh_remote(fake_ssh_tools, tmp_path, monkeypatch):
+    """Configure an extra remote filesystem served by the fake `ssh` and `scp`,
+    whose root contains spaces."""
+    tree_json = tmp_path / "tree.json"
+    tree_json.write_text(json.dumps(_tree_output(SSH_ROOT)))
+    monkeypatch.setenv("FAKE_TREE_JSON", str(tree_json))
+
+    remote = RemoteFilesystem(name="ssh_remote", hostname="ssh://fake.host", path=SSH_ROOT)
+    monkeypatch.setattr(CONFIG, "REMOTE_FILESYSTEMS", [*CONFIG.REMOTE_FILESYSTEMS, remote])
+    return remote
+
+
+def _ssh_called() -> bool:
+    return Path(os.environ["FAKE_SSH_LOG"]).exists()
+
+
+def _scp_called() -> bool:
+    return Path(os.environ["FAKE_SCP_LOG"]).exists()
+
+
+def test_add_ssh_remote_file_from_listing(client, remote_file_sample, ssh_remote, fake_ssh_tools):
+    """Attach files exactly as the UI would, from the directory listing of a remote
+    whose root contains spaces, with file names containing glob characters."""
+    from pydatalab.remote_filesystems import _get_latest_directory_structure
+
+    listing = _get_latest_directory_structure(ssh_remote.path, hostname=ssh_remote.hostname)
+    files = _flatten_listing(listing)
+
+    for real_path, scp_path in (
+        ("XRD dir/a[1].txt", r"XRD dir/a\[1\].txt"),
+        ("XRD dir/b c*.txt", r"XRD dir/b c\*.txt"),
+        ("XRD dir/sub/d e.txt", "XRD dir/sub/d e.txt"),
+    ):
+        entry = {**files[real_path], "toplevel_name": ssh_remote.name}
+        response = client.post(
+            "/add-remote-file-to-sample/",
+            json={"item_id": remote_file_sample, "file_entry": entry},
+        )
+        assert response.status_code == 201, response.json
+        file_info = response.json["file_information"]
+        assert file_info["source_server_name"] == ssh_remote.name
+        assert file_info["source_path"] == real_path
+        assert fake_ssh_tools["scp"]()[2] == f"fake.host:{SSH_ROOT}/{scp_path}"
+
+
+@pytest.mark.parametrize(
+    "relative_path,name,expected_source_path,expected_scp_path",
+    [
+        # as stored in the cached listing by previous versions, for roots with spaces
+        (r"/../my\ root/XRD\ dir/", "a[1].txt", "XRD dir/a[1].txt", r"XRD dir/a\[1\].txt"),
+        # backslashes are passed literally: these name a directory called `\.\.`
+        (r"/\.\./", "secret.txt", r"\.\./secret.txt", r"\\.\\./secret.txt"),
+        (
+            r"/XRD dir/\.\./\.\./",
+            "secret.txt",
+            r"XRD dir/\.\./\.\./secret.txt",
+            r"XRD dir/\\.\\./\\.\\./secret.txt",
+        ),
+        ("/XRD dir/", "b*.txt", "XRD dir/b*.txt", r"XRD dir/b\*.txt"),
+        ("/[XRD]/", "?.txt", "[XRD]/?.txt", r"\[XRD\]/\?.txt"),
+        # `..` inside the root is resolved before being sent to the remote
+        ("/link/../", "secret.txt", "secret.txt", "secret.txt"),
+    ],
+)
+def test_add_ssh_remote_file_paths_are_literal(
+    client,
+    remote_file_sample,
+    ssh_remote,
+    fake_ssh_tools,
+    relative_path,
+    name,
+    expected_source_path,
+    expected_scp_path,
+):
+    response = _add_remote_file(
+        client, remote_file_sample, name, relative_path, toplevel_name=ssh_remote.name
+    )
+    assert response.status_code == 201, response.json
+    assert response.json["file_information"]["source_path"] == expected_source_path
+
+    scp_source = fake_ssh_tools["scp"]()[2]
+    assert scp_source == f"fake.host:{SSH_ROOT}/{expected_scp_path}"
+    # After scp's glob unescaping, the path must still be exactly the stored one
+    unescaped_path = _glob_unescape(scp_source).removeprefix("fake.host:")
+    assert unescaped_path == f"{SSH_ROOT}/{expected_source_path}"
+    assert ".." not in Path(unescaped_path).parts
+
+
+@pytest.mark.parametrize(
+    "relative_path,name",
+    [
+        ("/../", "secret.txt"),
+        ("/../my root2/", "secret.txt"),
+        (r"/../my\ root2/", "secret.txt"),
+        ("/XRD dir/../../", "secret.txt"),
+        ("/../../../../../../../../etc/", "passwd"),
+        ("/", ".."),
+        ("/", "."),
+        ("/XRD dir/", "../secret.txt"),
+        ("/XRD dir/", ""),
+    ],
+)
+def test_add_ssh_remote_file_traversal_rejected(
+    client, remote_file_sample, ssh_remote, fake_ssh_tools, database, relative_path, name
+):
+    n_files_before = database.files.count_documents({})
+    response = _add_remote_file(
+        client, remote_file_sample, name, relative_path, toplevel_name=ssh_remote.name
+    )
+    assert response.status_code == 400, response.json
+    assert not _scp_called()
+    assert database.files.count_documents({}) == n_files_before
+
+
+@pytest.mark.parametrize("name", ["*", "?", r"\.\.", "...", "[]"])
+@pytest.mark.parametrize("toplevel_name", ["ssh_remote", "example_data"])
+def test_add_remote_file_without_safe_local_name_rejected(
+    client, remote_file_sample, ssh_remote, fake_ssh_tools, database, name, toplevel_name
+):
+    """Names that `secure_filename` reduces to nothing cannot be stored locally, and
+    must be rejected before any database entry is made or any file is copied."""
+    n_files_before = database.files.count_documents({})
+    response = _add_remote_file(client, remote_file_sample, name, "/", toplevel_name=toplevel_name)
+    assert response.status_code == 400, response.json
+    assert not _scp_called()
+    assert database.files.count_documents({}) == n_files_before
+
+
+@pytest.mark.skipif(not TREE_AVAILABLE, reason="`tree` utility not installed locally")
+def test_add_local_remote_file_with_spaces_from_listing(
+    client, remote_file_sample, tmp_path, monkeypatch
+):
+    """Attach a file from the real `tree` listing of a locally-mounted remote whose
+    root and subdirectories contain spaces."""
+    from pydatalab.remote_filesystems import _get_latest_directory_structure
+
+    root = tmp_path / "my root"
+    (root / "sub dir").mkdir(parents=True)
+    (root / "sub dir" / "file name.txt").write_text("contents")
+    remote = RemoteFilesystem(name="local_spaces", path=root)
+    monkeypatch.setattr(CONFIG, "REMOTE_FILESYSTEMS", [*CONFIG.REMOTE_FILESYSTEMS, remote])
+
+    files = _flatten_listing(_get_latest_directory_structure(root))
+    assert list(files) == ["sub dir/file name.txt"]
+    entry = files["sub dir/file name.txt"]
+    assert entry["relative_path"] == r"/sub\ dir/"
+
+    response = client.post(
+        "/add-remote-file-to-sample/",
+        json={"item_id": remote_file_sample, "file_entry": {**entry, "toplevel_name": remote.name}},
+    )
+    assert response.status_code == 201, response.json
+    file_info = response.json["file_information"]
+    assert file_info["source_path"] == "sub dir/file name.txt"
+    assert Path(file_info["location"]).read_text() == "contents"
+
+
+def _stale_remote_file(source_server_name: str, source_path: str, location: Path):
+    """A live remote file, last synced long ago, with a local copy containing `old`."""
+    from pydatalab.models import File
+
+    location.parent.mkdir(parents=True, exist_ok=True)
+    location.write_text("old")
+    return File(
+        name=location.name,
+        extension=location.suffix,
+        location=str(location),
+        source="remote",
+        source_server_name=source_server_name,
+        source_path=source_path,
+        last_modified_remote=datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc),
+        time_added=datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc),
+        item_ids=[],
+        blocks=[],
+        is_live=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        "XRD dir/a[1].txt",
+        r"XRD\ dir/a[1].txt",
+        # stored by previous versions for roots with spaces
+        r"../my\ root/XRD\ dir/a[1].txt",
+    ],
+)
+def test_sync_ssh_remote_file(app, ssh_remote, fake_ssh_tools, tmp_path, monkeypatch, source_path):
+    from bson import ObjectId
+
+    from pydatalab.file_utils import _check_and_sync_file
+
+    monkeypatch.setenv("FAKE_STAT_MTIME", str(int(time.time())))
+    file_info = _stale_remote_file(ssh_remote.name, source_path, tmp_path / "store" / "a.txt")
+
+    with app.test_request_context():
+        _check_and_sync_file(file_info, ObjectId())
+
+    remote_path = f"{SSH_ROOT}/XRD dir/a[1].txt"
+    assert shlex.split(fake_ssh_tools["ssh"]()[2]) == ["stat", "-c", "%Y", "--", remote_path]
+    assert fake_ssh_tools["scp"]()[2] == rf"fake.host:{SSH_ROOT}/XRD dir/a\[1\].txt"
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        "../../etc/passwd",
+        "/etc/passwd",
+        "../my root2/x.txt",
+        r"../my\ root2/x.txt",
+        "XRD dir/../..",
+        ".",
+    ],
+)
+def test_sync_ssh_remote_file_refuses_paths_outside_root(
+    app, ssh_remote, fake_ssh_tools, tmp_path, monkeypatch, source_path
+):
+    from bson import ObjectId
+
+    from pydatalab.file_utils import _check_and_sync_file
+
+    monkeypatch.setenv("FAKE_STAT_MTIME", str(int(time.time())))
+    location = tmp_path / "store" / "x.txt"
+    file_info = _stale_remote_file(ssh_remote.name, source_path, location)
+
+    with app.test_request_context():
+        assert _check_and_sync_file(file_info, ObjectId()) == file_info
+
+    assert not _ssh_called()
+    assert not _scp_called()
+    assert location.read_text() == "old"
+
+
+@pytest.fixture
+def local_spaces_remote(tmp_path, monkeypatch):
+    """A locally-mounted remote whose root contains spaces, with a sibling directory
+    sharing its name as a prefix, and symlinks pointing outside of it."""
+    root = tmp_path / "my root"
+    (root / "sub dir").mkdir(parents=True)
+    (root / "sub dir" / "file name.txt").write_text("new")
+    (tmp_path / "outside.txt").write_text("secret")
+    (tmp_path / "my root2").mkdir()
+    (tmp_path / "my root2" / "x.txt").write_text("secret")
+    (root / "link.txt").symlink_to(tmp_path / "outside.txt")
+    (root / "linkdir").symlink_to(tmp_path / "my root2")
+    remote = RemoteFilesystem(name="local_spaces", path=root)
+    monkeypatch.setattr(CONFIG, "REMOTE_FILESYSTEMS", [*CONFIG.REMOTE_FILESYSTEMS, remote])
+    return remote
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        "sub dir/file name.txt",
+        r"sub\ dir/file name.txt",
+        # stored by previous versions for roots with spaces
+        r"../my\ root/sub\ dir/file name.txt",
+    ],
+)
+def test_sync_local_remote_file(app, local_spaces_remote, tmp_path, source_path):
+    from bson import ObjectId
+
+    from pydatalab.file_utils import _check_and_sync_file
+
+    location = tmp_path / "store" / "file name.txt"
+    file_info = _stale_remote_file(local_spaces_remote.name, source_path, location)
+
+    with app.test_request_context():
+        _check_and_sync_file(file_info, ObjectId())
+
+    assert location.read_text() == "new"
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        "../outside.txt",
+        "../my root2/x.txt",
+        r"../my\ root2/x.txt",
+        "link.txt",
+        "linkdir/x.txt",
+        # `linkdir/..` is lexically the root, but the parent of the link's target on
+        # disk: it must be resolved lexically, to a file that does not exist
+        "linkdir/../outside.txt",
+    ],
+)
+def test_sync_local_remote_file_refuses_paths_outside_root(
+    app, local_spaces_remote, tmp_path, source_path
+):
+    from bson import ObjectId
+
+    from pydatalab.file_utils import _check_and_sync_file
+
+    location = tmp_path / "store" / "x.txt"
+    file_info = _stale_remote_file(local_spaces_remote.name, source_path, location)
+
+    with app.test_request_context():
+        assert _check_and_sync_file(file_info, ObjectId()) == file_info
+
+    assert location.read_text() == "old"

@@ -329,12 +329,13 @@ def _fix_tree_paths(
 
         path, filename = os.path.split(full_path)
 
-        escaped_path = path.replace(" ", r"\ ")
-        relative_path = os.path.relpath(escaped_path, start=root_path)
+        # Compute the relative path before escaping spaces, as the root is not escaped:
+        # escaping first gives e.g. `../my\ root/XRD` for the root `/data/my root`
+        relative_path = os.path.relpath(path, start=root_path)
         if relative_path == ".":
             relative_path = "/"
         else:
-            relative_path = "/" + relative_path + "/"
+            relative_path = "/" + relative_path.replace(" ", r"\ ") + "/"
 
         subtree["relative_path"] = relative_path
         subtree["name"] = filename
