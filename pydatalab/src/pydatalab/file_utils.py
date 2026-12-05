@@ -245,10 +245,11 @@ def _stat_local_remote_file(root: "str | os.PathLike[str]", relative_path: str) 
 
 def _copy_from_descriptor(fd: int, dest: str) -> None:
     """Copy the contents of an open file descriptor into `dest` (taking ownership
-    of, and closing, the descriptor)."""
-    pathlib.Path(dest).parent.mkdir(parents=False, exist_ok=True)
-    with os.fdopen(fd, "rb") as source, open(dest, "wb") as target:
-        shutil.copyfileobj(source, target)
+    of, and closing, the descriptor, even if the copy fails)."""
+    with os.fdopen(fd, "rb") as source:
+        pathlib.Path(dest).parent.mkdir(parents=False, exist_ok=True)
+        with open(dest, "wb") as target:
+            shutil.copyfileobj(source, target)
 
 
 def _copy_local_remote_file(
@@ -424,7 +425,13 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
             raise
         if remote_timestamp > cached_timestamp + max_age:
             LOGGER.debug("Updating file %s to latest version", file_info.source_path)
-            _copy_from_descriptor(fd, file_info.location)  # type: ignore[arg-type]
+            try:
+                _copy_from_descriptor(fd, file_info.location)  # type: ignore[arg-type]
+            except OSError as exc:
+                LOGGER.warning(
+                    "Unable to sync file %s with %s: %s", file_info.location, full_remote_path, exc
+                )
+                return file_info
         else:
             os.close(fd)
             LOGGER.debug("File %s is recent enough, not updating", file_info.source_path)
