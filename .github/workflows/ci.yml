@@ -693,16 +693,6 @@ jobs:
           working-directory: ./webapp
           runTests: false
 
-      # Cypress clicks on submit inputs and PrimeVue sort icons don't take effect in
-      # Firefox 161 (runner image 20261129+), though the app works by hand; pin until
-      # the runners move to a newer Firefox, then try removing this
-      - name: Install Firefox 160
-        if: matrix.browser-backend == 'firefox'
-        id: setup-firefox
-        uses: browser-actions/setup-firefox@v1
-        with:
-          firefox-version: "160.0.1"
-
       - name: Run component tests
         uses: cypress-io/github-action@v7
         with:
@@ -711,7 +701,7 @@ jobs:
           record: ${{ github.repository == 'datalab-org/datalab' }}
           component: true
           publish-summary: false
-          browser: ${{ steps.setup-firefox.outputs.firefox-path || matrix.browser-backend }}
+          browser: ${{ matrix.browser-backend }}
         env:
           NODE_ENV: "production"
           CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
