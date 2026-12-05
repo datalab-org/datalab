@@ -63,7 +63,7 @@
     "cytoscape-euler": "^1.2.4",
     "cytoscape-fcose": "^2.2.0",
     "date-fns": "^2.29.3",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "katex": "^0.19.1",
     "mermaid": "^11.17.2",
     "primeicons": "^7.0.0",
