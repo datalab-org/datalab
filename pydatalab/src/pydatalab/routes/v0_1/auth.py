@@ -448,6 +448,11 @@ def _check_email_domain(email: str, allow_list: list[str] | None) -> bool:
 
     If the user already exists, they will be allowed to login either way.
 
+    Each allowed domain matches email addresses at exactly that domain, or at any
+    subdomain of it (e.g., `example.org` matches `example.org` and `sub.example.org`,
+    but not `notexample.org`). Matching is case-insensitive. An entry with a leading
+    dot (e.g., `.example.org`) matches only subdomains.
+
     Parameters:
         email: The email address to check.
         allow_list: The list of allowed domains.
@@ -459,21 +464,30 @@ def _check_email_domain(email: str, allow_list: list[str] | None) -> bool:
     if CONFIG.TESTING:
         return True
 
-    domain = email.split("@")[-1]
-    if isinstance(allow_list, list) and not allow_list:
-        return False
-
     if allow_list is None:
         return True
 
-    for allowed in allow_list:
-        if domain.endswith(allowed):
-            break
-    else:
-        if allow_list:
-            return False
+    if not allow_list:
+        return False
 
-    return True
+    domain = email.rsplit("@", 1)[-1].strip().lower().rstrip(".")
+    if not domain:
+        return False
+
+    for allowed in allow_list:
+        allowed = allowed.strip().lower().rstrip(".")
+        if not allowed:
+            continue
+        # An entry with a leading dot (e.g., `.example.org`) only matches subdomains.
+        if allowed.startswith("."):
+            if domain.endswith(allowed):
+                return True
+        # Otherwise, match the domain itself or any subdomain of it, but only on a
+        # whole-label boundary, so that `example.org` does not match `notexample.org`.
+        elif domain == allowed or domain.endswith("." + allowed):
+            return True
+
+    return False
 
 
 def find_user_with_identity(

@@ -19,6 +19,27 @@ def test_allow_emails():
     assert not _check_email_domain("test@example2.org", ["example.org"])
 
 
+def test_allow_emails_requires_domain_boundary():
+    # Domains that merely end with the same characters as an allowed domain must not match
+    assert not _check_email_domain("researcher@notexample.org", ["example.org"])
+    assert not _check_email_domain("researcher@evil-example.org", ["example.org"])
+    assert not _check_email_domain("researcher@sub.notexample.org", ["example.org"])
+    assert not _check_email_domain("researcher@xsubdomain.example.org", ["subdomain.example.org"])
+    assert not _check_email_domain("researcher@example.org.evil.com", ["example.org"])
+    # Genuine subdomains, at any depth, are still allowed
+    assert _check_email_domain("researcher@a.b.example.org", ["example.org"])
+    # Matching is case-insensitive in both the email and the allow list
+    assert _check_email_domain("researcher@EXAMPLE.ORG", ["example.org"])
+    assert _check_email_domain("researcher@Sub.Example.org", ["Example.ORG"])
+    # A leading dot restricts the entry to subdomains only (as before)
+    assert _check_email_domain("researcher@sub.example.org", [".example.org"])
+    assert not _check_email_domain("researcher@example.org", [".example.org"])
+    assert not _check_email_domain("researcher@notexample.org", [".example.org"])
+    # Blank entries and malformed addresses never match
+    assert not _check_email_domain("researcher@example.org", [""])
+    assert not _check_email_domain("researcher@", ["example.org"])
+
+
 def test_magic_link_account_creation(unauthenticated_client, app, database):
     with app.extensions["mail"].record_messages() as outbox:
         response = unauthenticated_client.post(
