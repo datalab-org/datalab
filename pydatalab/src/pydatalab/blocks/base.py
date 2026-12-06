@@ -1,6 +1,8 @@
 import functools
 import pprint
 import random
+import re
+import string
 import traceback
 import warnings
 from collections.abc import Callable, Sequence
@@ -9,8 +11,50 @@ from typing import Any
 from pydatalab import __version__
 from pydatalab.logger import LOGGER
 from pydatalab.models.blocks import DataBlockResponse
+from pydatalab.models.utils import validate_block_id
 
-__all__ = ("generate_random_id", "DataBlock", "generate_js_callback_single_float_parameter")
+__all__ = (
+    "generate_random_id",
+    "DataBlock",
+    "generate_js_callback_single_float_parameter",
+    "js_string_literal",
+)
+
+_JS_IDENTIFIER_REGEX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_JS_SAFE_LITERAL_CHARS = frozenset(string.ascii_letters + string.digits + " _-")
+
+
+def js_string_literal(value: str) -> str:
+    """Encode a Python string as a single-quoted JavaScript string literal that is
+    safe to interpolate into generated JS code, e.g., Bokeh `CustomJS` callbacks.
+
+    Only ASCII letters, digits, spaces, `_` and `-` are emitted verbatim; every other
+    character (quotes, backslashes, `<`, `>`, `&`, line terminators, non-ASCII, ...)
+    is emitted as a `\\uXXXX` escape (surrogate pairs above the BMP), so the
+    result can never terminate the literal or a surrounding `<script>` element.
+
+    Prefer passing data to `CustomJS` via its `args` where possible; this
+    function is for the cases where a value must be embedded in the code itself.
+
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"Expected a string to encode for JS, got {type(value)!r}")
+    encoded: list[str] = []
+    for char in value:
+        if char in _JS_SAFE_LITERAL_CHARS:
+            encoded.append(char)
+            continue
+        for code_unit in _utf16_code_units(char):
+            encoded.append(f"\\u{code_unit:04x}")
+    return "'" + "".join(encoded) + "'"
+
+
+def _utf16_code_units(char: str) -> tuple[int, ...]:
+    code_point = ord(char)
+    if code_point <= 0xFFFF:
+        return (code_point,)
+    code_point -= 0x10000
+    return (0xD800 + (code_point >> 10), 0xDC00 + (code_point & 0x3FF))
 
 
 def generate_js_callback_single_float_parameter(
@@ -21,12 +65,22 @@ def generate_js_callback_single_float_parameter(
     a single named parameter.
 
     Parameters:
-        event_name: The name of the block method to call.
-        parameter: The name of the parameter to update.
-        block_id: The ID of the block to target for the event.
+        event_name: The name of the block method to call; must be a valid identifier.
+        parameter: The name of the parameter to update; must be a valid identifier.
+        block_id: The ID of the block to target for the event; must be a valid block ID
+            (see `pydatalab.models.utils.BLOCK_ID_REGEX`).
         throttled: Whether to bind to the widget's `value` or `value_throttled`.
 
+    Raises:
+        ValueError: If any of the provided names or IDs are not in the expected format.
+
     """
+    for name, value in (("event_name", event_name), ("parameter", parameter)):
+        if not isinstance(value, str) or not _JS_IDENTIFIER_REGEX.match(value):
+            raise ValueError(f"Invalid {name} {value!r}: must be a valid identifier.")
+
+    # Validated for defence in depth; the value is also safely encoded below.
+    validate_block_id(block_id)
 
     event_target: str = (
         "(cb_obj.value_throttled ?? cb_obj.value ?? cb_obj.text)"
@@ -34,21 +88,16 @@ def generate_js_callback_single_float_parameter(
         else "(cb_obj.value ?? cb_obj.text)"
     )
 
-    code = (
-        r"""
-const block_event = new CustomEvent('block-event', {
-    detail: {
-        block_id: '$block_id',
-        event_name: '$event_name',
-        $parameter: $event_target,
-    }, bubbles: true
-});
+    code = f"""
+const block_event = new CustomEvent('block-event', {{
+    detail: {{
+        block_id: {js_string_literal(block_id)},
+        event_name: {js_string_literal(event_name)},
+        {parameter}: {event_target},
+    }}, bubbles: true
+}});
 document.dispatchEvent(block_event);
-""".replace("$event_name", event_name)
-        .replace("$parameter", parameter)
-        .replace("$event_target", event_target)
-        .replace("$block_id", block_id)
-    )
+"""
     return code.strip()
 
 
@@ -330,7 +379,7 @@ class DataBlock:
         """
         block = cls(
             item_id=data.get("item_id"),
-            unique_id=data["block_id"],
+            unique_id=validate_block_id(data.get("block_id")),
         )
         block.update_from_web(data, stored_data=stored_data)
         return block

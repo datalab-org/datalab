@@ -22,6 +22,11 @@
       "title": "Blocks Obj",
       "default": {},
       "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9_-]{1,64}$": {
+          "$ref": "#/definitions/DataBlockResponse"
+        }
+      },
       "additionalProperties": {
         "$ref": "#/definitions/DataBlockResponse"
       }
@@ -31,7 +36,8 @@
       "default": [],
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
       }
     },
     "collections": {
@@ -629,6 +635,7 @@
         },
         "block_id": {
           "title": "Block Id",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         },
         "item_id": {
@@ -712,6 +719,11 @@
           "title": "Blocks Obj",
           "default": {},
           "type": "object",
+          "patternProperties": {
+            "^[A-Za-z0-9_-]{1,64}$": {
+              "$ref": "#/definitions/DataBlockResponse"
+            }
+          },
           "additionalProperties": {
             "$ref": "#/definitions/DataBlockResponse"
           }
@@ -721,7 +733,8 @@
           "default": [],
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
           }
         },
         "creator_ids": {

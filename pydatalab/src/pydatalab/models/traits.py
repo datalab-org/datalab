@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, root_validator, validator
 
 from pydatalab.models.blocks import DataBlockResponse
 from pydatalab.models.people import Group, Person
-from pydatalab.models.utils import Constituent, InlineSubstance, PyObjectId
+from pydatalab.models.utils import BlockId, Constituent, InlineSubstance, PyObjectId
 
 
 class HasOwner(BaseModel):
@@ -53,10 +53,10 @@ class HasFiles(BaseModel):
 class HasBlocks(BaseModel):
     """Trait mixin for models that can have data blocks attached to them."""
 
-    blocks_obj: dict[str, DataBlockResponse] = Field({})
+    blocks_obj: dict[BlockId, DataBlockResponse] = Field({})
     """A mapping from block ID to block data."""
 
-    display_order: list[str] = Field([])
+    display_order: list[BlockId] = Field([])
     """The order in which to display block data in the UI."""
 
 
