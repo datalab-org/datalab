@@ -1,8 +1,313 @@
 # Changelog
 
 > [!NOTE]
-> Release candidates and other pre-releases are not included in this changelog; there may be more
-recent changes described in the [release notes on GitHub](https://github.com/datalab-org/datalab/releases).
+> From the v0.8.0 series onwards, alpha releases are listed here as versions in their own right.
+> Earlier release candidates and other pre-releases are not included; there may be more recent changes
+> described in the [release notes on GitHub](https://github.com/datalab-org/datalab/releases).
+
+## v0.8.0 (unreleased)
+
+> [!IMPORTANT]
+> **v0.8.0 is in pre-release**
+> This summary covers the whole v0.8.0 series so far, and will become the v0.8.0 release notes; the alpha releases are listed below as their own versions.
+> Deployments that prefer stable releases should stay on the 0.7.x series, which continues to receive security fixes in the meantime.
+
+<!-- TODO before v0.8.0: add the remaining feature PRs to the highlights, set the release date, and add the changes since the last pre-release. -->
+
+v0.8.0 is the largest release of *datalab* so far, and most of it is foundational.
+We have paid down years of technical debt: the server now runs on pydantic 2 and Python 3.11, blocks are stored in their own collection rather than inside the items that hold them, the web app is built with vite, served by nginx and configured at runtime, and optional functionality (the chat, XPS and in situ blocks) has moved out of the core and into plugins.
+
+That groundwork is what made the headline feature of this release possible: **custom item types**.
+Plugins can now register entirely new kinds of item alongside the built-in samples, cells, starting materials and equipment, each with its own schema, namespace and web interface, and block plugins can ship their own Vue components and npm dependencies.
+Deployments choose exactly which item and block types their users see with new allow lists.
+See the [plugin documentation](https://docs.datalab-org.io/en/latest/plugins/) to get started; custom item types are still in preview, and their interfaces may change before v0.8.0 is released ([#1767](https://github.com/datalab-org/datalab/issues/1767)).
+
+#### Highlights
+
+**Foundations**
+
+- Pydantic 2 throughout the server ([#1820](https://github.com/datalab-org/datalab/pull/1820)), and Python 3.10 support dropped ([#2027](https://github.com/datalab-org/datalab/pull/2027)).
+- Blocks stored in a separate, versioned collection ([#2069](https://github.com/datalab-org/datalab/pull/2069)).
+- The web app is built with vite instead of vue-cli ([#2287](https://github.com/datalab-org/datalab/pull/2287)), served by nginx instead of `serve` ([#2253](https://github.com/datalab-org/datalab/pull/2253)), and configured at runtime rather than at build time ([#2261](https://github.com/datalab-org/datalab/pull/2261)), with TypeScript and old JS dependencies pruned ([#2187](https://github.com/datalab-org/datalab/pull/2187)).
+- The chat, XPS and in situ blocks moved out of the core into plugins ([#2216](https://github.com/datalab-org/datalab/pull/2216), [#2233](https://github.com/datalab-org/datalab/pull/2233)).
+- Authentication testing redesigned so that `TESTING` mode no longer bypasses auth ([#2121](https://github.com/datalab-org/datalab/pull/2121)), and much faster, sharded end-to-end tests ([#2272](https://github.com/datalab-org/datalab/pull/2272)).
+
+**Custom item types and plugins**
+
+- Custom item models registered by plugins ([#1821](https://github.com/datalab-org/datalab/pull/1821)), with custom Vue UIs, dynamic schema registration and unit handling ([#2073](https://github.com/datalab-org/datalab/pull/2073)), namespaces ([#2154](https://github.com/datalab-org/datalab/pull/2154)) and an item type allow list ([#2213](https://github.com/datalab-org/datalab/pull/2213)).
+- Block plugins can provide custom Vue components and npm dependencies ([#2192](https://github.com/datalab-org/datalab/pull/2192)), and deployments can restrict the available blocks with `BLOCK_TYPE_ALLOW_LIST` ([#2212](https://github.com/datalab-org/datalab/pull/2212)).
+- Items of any type can be copied ([#2195](https://github.com/datalab-org/datalab/pull/2195)), summarised in tables ([#2156](https://github.com/datalab-org/datalab/pull/2156)) and shown in the item graph ([#2282](https://github.com/datalab-org/datalab/pull/2282)).
+
+**For users**
+
+- Tags for all items ([#2045](https://github.com/datalab-org/datalab/pull/2045)) and locations, optionally from a pre-defined list ([#2002](https://github.com/datalab-org/datalab/pull/2002), [#2099](https://github.com/datalab-org/datalab/pull/2099)).
+- Inventories of equipment and starting materials separated by group ([#1566](https://github.com/datalab-org/datalab/pull/1566)).
+- Redesigned account settings ([#2104](https://github.com/datalab-org/datalab/pull/2104)), a customisable login page with "remember me" sessions ([#1911](https://github.com/datalab-org/datalab/pull/1911), [#2134](https://github.com/datalab-org/datalab/pull/2134)), a refactored data table ([#1914](https://github.com/datalab-org/datalab/pull/1914)) and editor improvements ([#2053](https://github.com/datalab-org/datalab/pull/2053)).
+- A new about page with time-resolved deployment statistics ([#2105](https://github.com/datalab-org/datalab/pull/2105)), and broad performance improvements in the app ([#2260](https://github.com/datalab-org/datalab/pull/2260)).
+
+**For administrators**
+
+- Admin tools for deleting and expunging user accounts ([#2158](https://github.com/datalab-org/datalab/pull/2158)).
+- `LOGIN_ONLY_AUTH_METHODS`, to allow sign-in but not registration with particular methods ([#2281](https://github.com/datalab-org/datalab/pull/2281)), and an option to hide collections ([#2113](https://github.com/datalab-org/datalab/pull/2113)).
+- A preflight check for the `.eln` export directory ([#2257](https://github.com/datalab-org/datalab/pull/2257)).
+- A [JOSS paper](https://github.com/datalab-org/datalab/pull/2170), with a new preferred citation for *datalab*.
+
+#### Upgrading from 0.7.x
+
+- The server requires Python 3.11.
+- Plugins written against pydantic 1 may need updating; see the [plugin documentation](https://docs.datalab-org.io/en/latest/plugins/).
+- The chat, XPS and in situ blocks are no longer bundled with the server: install them as plugins via `plugins.toml` if you use them.
+- No database migration is needed: existing blocks stay where they are, and only new blocks are written to the separate `blocks` collection.
+- The app container now reads its `VUE_APP_*` settings when it starts, checking them against a schema, so changing them no longer requires rebuilding the image.
+- The login page is now always enabled, and its configuration option has been removed ([#2129](https://github.com/datalab-org/datalab/pull/2129)).
+- `TESTING` mode no longer disables authentication.
+- Magic-link sign-in now requires `APP_URL` to be set to the address of your web app (see the [config docs](https://docs.datalab-org.io/en/latest/config/)).
+
+#### Security
+
+The v0.8.0 alphas include all of the security fixes backported to 0.7.x, and in particular those from the audits released in v0.8.0-alpha.6 and v0.7.13: one critical advisory ([GHSA-g5xr-w7m6-97wv](https://github.com/datalab-org/datalab/security/advisories/GHSA-g5xr-w7m6-97wv)) and seven high or moderate advisories ([GHSA-r7qw-3wq4-jx6v](https://github.com/datalab-org/datalab/security/advisories/GHSA-r7qw-3wq4-jx6v), [GHSA-c349-vj7h-rcj5](https://github.com/datalab-org/datalab/security/advisories/GHSA-c349-vj7h-rcj5), [GHSA-3m58-298f-37m8](https://github.com/datalab-org/datalab/security/advisories/GHSA-3m58-298f-37m8), [GHSA-9x9v-wmhm-3cch](https://github.com/datalab-org/datalab/security/advisories/GHSA-9x9v-wmhm-3cch), [GHSA-c862-ff68-q4mc](https://github.com/datalab-org/datalab/security/advisories/GHSA-c862-ff68-q4mc), [GHSA-rh23-7qgc-2qvv](https://github.com/datalab-org/datalab/security/advisories/GHSA-rh23-7qgc-2qvv), [GHSA-58pv-2qmh-g7hj](https://github.com/datalab-org/datalab/security/advisories/GHSA-58pv-2qmh-g7hj)), described in the v0.7.13 entry below.
+Earlier alphas fixed an XSS bug in chemical formulae and display names ([GHSA-9cgv-hvcw-jxgx](https://github.com/datalab-org/datalab/security/advisories/GHSA-9cgv-hvcw-jxgx)) and updated dependencies and containers against several CVEs.
+*datalab* also now has a [security policy](https://github.com/datalab-org/datalab/blob/main/SECURITY.md) describing how to report vulnerabilities and where deployers can watch for early warnings ([#2018](https://github.com/datalab-org/datalab/pull/2018), [#2297](https://github.com/datalab-org/datalab/pull/2297), [#2316](https://github.com/datalab-org/datalab/pull/2316)).
+
+## v0.8.0-alpha.6 (December 2026)
+
+This is a real bumper release of security fixes following independent audits and our own new LLM-driven auditing. Naturally, we strongly encourage deployments to update to this or another supported version (e.g., 0.7.13). Given these changes, there will likely be one more alpha release of v0.8.0 (hopefully this time with features!) before a release candidate and eventual stable release.
+
+Firstly, a huge thanks to @immanuwell and @Judel777 for their responsible disclosures. You can read the full advisories at https://github.com/datalab-org/datalab/security/advisories?state=published, with some brief summaries to follow. No evidence has been found of any of the vulnerabilities being exploited, and the fixes have been implemented on a private embargo branch and deployed for the last week. Known deployments were notified during this period and kept abreast of anything we suggested that they patched early. We have reviewed our security policy as part of this release and will now be more proactive with auditing of old code; the places that deployers need to watch for early warnings (e.g., the Slack channel) have been added to the policy.
+
+On top of all this, we also moved our build system (finally) to vite, which should significantly improve build performance!
+
+#### Advisory summary
+
+Only one advisory reached critical severity ([GHSA-g5xr-w7m6-97wv](https://github.com/datalab-org/datalab/security/advisories/GHSA-g5xr-w7m6-97wv)). Reported by @immanuwell (and independently by @Judel777 and our LLM-based system), attackers could take over magic link logins by setting up a malicious web server (at e.g., bad_server.com) and requesting a magic login link for a known user whilst overriding the `referrer` field -- normally this would still require the victim to click the magic link, but email link scanners such as Outlook would also hit the link and allow the attacker to read the token in their server logs. This referrer functionality has been removed entirely, and now magic link emails will only send to the configured *datalab* URL for that instance. All managed deployments were audited and no evidence of this kind of attack in the wild was found.
+
+The remaining advisories, all reported by @Judel777 (concurrently with our new LLM system), required an active user account to exploit:
+
+- **Item creation** ([GHSA-r7qw-3wq4-jx6v](https://github.com/datalab-org/datalab/security/advisories/GHSA-r7qw-3wq4-jx6v), high): the create-item route did not strip blocks, files and other unexpected data, allowing users to claim other users' files and inject malicious data.
+- **XSS**: user-uploaded HTML files are now served sandboxed ([GHSA-c349-vj7h-rcj5](https://github.com/datalab-org/datalab/security/advisories/GHSA-c349-vj7h-rcj5), high), and block IDs and plot callback identifiers are now sanitised ([GHSA-3m58-298f-37m8](https://github.com/datalab-org/datalab/security/advisories/GHSA-3m58-298f-37m8)).
+- **Contact email verification** ([GHSA-9x9v-wmhm-3cch](https://github.com/datalab-org/datalab/security/advisories/GHSA-9x9v-wmhm-3cch)): a user could add someone else's email as their unverified contact address, so that when that person first signed in with a magic link they would be logged in to the attacker's account.
+- **Remote filesystems**: access is now confined to the configured roots to prevent path traversal ([GHSA-c862-ff68-q4mc](https://github.com/datalab-org/datalab/security/advisories/GHSA-c862-ff68-q4mc)), and shell usage has been removed to prevent command execution via SSH imports ([GHSA-rh23-7qgc-2qvv](https://github.com/datalab-org/datalab/security/advisories/GHSA-rh23-7qgc-2qvv)), with warnings added to the documentation.
+- **Permissions** ([GHSA-58pv-2qmh-g7hj](https://github.com/datalab-org/datalab/security/advisories/GHSA-58pv-2qmh-g7hj)): a collaborator with creator access could remove all creators (including the owner) from an item or collection, making it, and a collection's member items, readable by any signed-in user.
+
+We also removed defunct endpoints for deleting files that lacked proper permission checks, and stopped email domain allow lists from matching on substrings.
+
+### What's Changed
+
+* Fix race condition in batch sample e2e tests by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2285
+* Fix typo that was causing rendering issue in config docs by @ml-evs in https://github.com/datalab-org/datalab/pull/2286
+* Migrate to from vue-cli to vite by @ml-evs in https://github.com/datalab-org/datalab/pull/2287
+* Add Slack and security advisory info to security document by @ml-evs in https://github.com/datalab-org/datalab/pull/2297
+* Prevent runtime container secrets from being included in Docker images by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2306
+* Bump the docker-base-images group across 2 directories with 3 updates by @dependabot[bot] in https://github.com/datalab-org/datalab/pull/2307
+* Add notes around rewards and trust boundary to security document by @ml-evs in https://github.com/datalab-org/datalab/pull/2316
+* Prevent known/leaked 'related' item_ids from being exported to eln file by @ml-evs in https://github.com/datalab-org/datalab/pull/2317
+* Tighten contact email verification rules and prevent hijacking via magic links by @ml-evs in https://github.com/datalab-org/datalab/pull/2320
+* Strip blocks, files and other unexpected data from create sample route by @ml-evs in https://github.com/datalab-org/datalab/pull/2323
+* Tweak dependabot config to allow more JS PRs by @ml-evs in https://github.com/datalab-org/datalab/pull/2326
+* Bump the js-development group in /webapp with 5 updates by @dependabot[bot] in https://github.com/datalab-org/datalab/pull/2328
+* Prevent email domain allow lists matching on substrings by @ml-evs in https://github.com/datalab-org/datalab/pull/2330
+* Sanitise user-uploaded HTML files by `Content-Security-Policy: sandbox` by @ml-evs in https://github.com/datalab-org/datalab/pull/2334
+* Use classic scrollbars in Firefox 161 to prevent cypress issues and remove Firefox CI pin by @ml-evs in https://github.com/datalab-org/datalab/pull/2337
+* Prevent user/tests from adding block before item has finished loading by @ml-evs in https://github.com/datalab-org/datalab/pull/2336
+* Bump dompurify from 3.4.17 to 3.5.0 in /webapp by @dependabot[bot] in https://github.com/datalab-org/datalab/pull/2332
+* Bump cross-spawn from 7.0.6 to 7.1.2 in /webapp by @dependabot[bot] in https://github.com/datalab-org/datalab/pull/2331
+* Confine remote filesystem access to configured roots and remove shell usage by @ml-evs in https://github.com/datalab-org/datalab/pull/2338
+* Fix guard checking for removal of all creators by @ml-evs in https://github.com/datalab-org/datalab/pull/2342
+* Clean up old defunct `/delete-file` endpoint by @ml-evs in https://github.com/datalab-org/datalab/pull/2341
+* Sanitise block ids, callback JS identifiers and apply new regex by @ml-evs in https://github.com/datalab-org/datalab/pull/2345
+* Prevent referrer from being arbitrarily overridden in magic link by @ml-evs in https://github.com/datalab-org/datalab/pull/2347
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.8.0-alpha.5...v0.8.0-alpha.6
+
+## v0.8.0-alpha.5 (November 2026)
+
+Runtime app configuration, namespaces and allow lists for custom item types, a data block allow list, `LOGIN_ONLY_AUTH_METHODS`, and app performance improvements.
+
+### What's Changed
+
+* Replace build time app config with a runtime JS file by @ml-evs in https://github.com/datalab-org/datalab/pull/2261
+* Tweak plugin installer method for editable plugins by @ml-evs in https://github.com/datalab-org/datalab/pull/2228
+* Copy all fields when creating an item from any existing item type by @jbouquiaux in https://github.com/datalab-org/datalab/pull/2195
+* Populate summary fields for all models and use them in items route by @ml-evs in https://github.com/datalab-org/datalab/pull/2156
+* Bump Python deps by @ml-evs in https://github.com/datalab-org/datalab/pull/2268
+* Collected JS deps updates by @ml-evs in https://github.com/datalab-org/datalab/pull/2271
+* Significant e2e test improvements (sharding, caching, coverage) by @ml-evs in https://github.com/datalab-org/datalab/pull/2272
+* Add configurable data block allow list `BLOCK_TYPE_ALLOW_LIST` by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2212
+* Require write access for item's save_version by @gpetretto in https://github.com/datalab-org/datalab/pull/2186
+* "Namespace" for custom item types by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2154
+* Configurable item type allowlist by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2213
+* Add tests for Bokeh 2.4 callbacks by @ml-evs in https://github.com/datalab-org/datalab/pull/2225
+* Add `LOGIN_ONLY_AUTH_METHODS` to prevent e.g., emails from being used to register new accounts by @ml-evs in https://github.com/datalab-org/datalab/pull/2281
+* Selection of app performance increases (caching, fix unecessary mounts, debouncing) by @ml-evs in https://github.com/datalab-org/datalab/pull/2260
+* Option to hide collections in webapp by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2113
+* Item graph performance improvements and better support for custom item types by @ml-evs in https://github.com/datalab-org/datalab/pull/2282
+* Prevent creators and tags from wrapping table rows onto two lines by @ml-evs in https://github.com/datalab-org/datalab/pull/2284
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.8.0-alpha.4...v0.8.0-alpha.5
+
+## v0.8.0-alpha.4 (October 2026)
+
+Container hardening (nginx in place of `serve`, debloated images), and fixes for saving items into collections and for app configuration.
+
+### What's Changed
+
+* Fix for inability to save items into collections from edit page by @ml-evs in https://github.com/datalab-org/datalab/pull/2238
+* Harden Docker containers with extra ca-certificates install after base image by @ml-evs in https://github.com/datalab-org/datalab/pull/2239
+* Bump Pillow, werkzeug and virtualenv to solve vulns by @ml-evs in https://github.com/datalab-org/datalab/pull/2240
+* Improve handling of URL strings in app entrypoint builder and fix for build-time `VUE_APP_LOGO_WIDTH` by @ml-evs in https://github.com/datalab-org/datalab/pull/2252
+* Replace `serve` with nginx and debloat production app image by @ml-evs in https://github.com/datalab-org/datalab/pull/2253
+* Add a preflight check for existence/writability of the eln-export dir by @ml-evs in https://github.com/datalab-org/datalab/pull/2257
+* Improve approach for redirecting magic link to referrer in case where `APP_URL` is not configured by @ml-evs in https://github.com/datalab-org/datalab/pull/2258
+* Try out logo and restructure docs/README by @ml-evs in https://github.com/datalab-org/datalab/pull/2209
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.8.0-alpha.3...v0.8.0-alpha.4
+
+## v0.8.0-alpha.3 (October 2026)
+
+This alpha release mitigates several recent CVEs (in particular CVE-2026-111943) by updating dependencies, containers and CI processes.
+Beyond this, it also adds new functionality for managing users, allows block plugins to contribute custom Vue components and adds a JOSS paper with new preferred citation.
+
+Deployments on a previous 0.8.0 alpha version are strongly recommended to upgrade, taking additional appropriate action to patch any servers used.
+
+### What's Changed
+
+* Collected dependabot PRs by @ml-evs in https://github.com/datalab-org/datalab/pull/2179
+* Prune old JS dependencies and remove TS by @ml-evs in https://github.com/datalab-org/datalab/pull/2187
+* Bump node version in yarn updater, collected security and uv updates by @ml-evs in https://github.com/datalab-org/datalab/pull/2190
+* Show computed block fields in block metadata viewer & cycle block by @ml-evs in https://github.com/datalab-org/datalab/pull/2202
+* Add admin endpoints and UI for deleting and expunging user accounts by @ml-evs in https://github.com/datalab-org/datalab/pull/2158
+* Add ability for block plugins to provide custom vue components and npm deps by @ml-evs in https://github.com/datalab-org/datalab/pull/2192
+* Remove core plugins (chat, XPS, in situ) by @ml-evs in https://github.com/datalab-org/datalab/pull/2216
+* allow .ASC (which are really just .xy or .xye) files in the XRD block by @jdbocarsly in https://github.com/datalab-org/datalab/pull/2220
+* Update yarn resolutions (xmldom, prosemirror) by @ml-evs in https://github.com/datalab-org/datalab/pull/2222
+* Bump galvani mirror to fix EIS parsing bug by @ml-evs in https://github.com/datalab-org/datalab/pull/2221
+* Add JOSS paper by @ml-evs in https://github.com/datalab-org/datalab/pull/2170
+* Remove unecessary chat plugin example by @ml-evs in https://github.com/datalab-org/datalab/pull/2226
+* Override MongoDB version in CI to support recent Linux kernels by @ml-evs in https://github.com/datalab-org/datalab/pull/2232
+* Complete the removal of the chat block by @ml-evs in https://github.com/datalab-org/datalab/pull/2233
+* Bump docker node to 22.23.x and fix yarn.lock by @ml-evs in https://github.com/datalab-org/datalab/pull/2234
+* Fix positioning of login dropdown by @gpetretto in https://github.com/datalab-org/datalab/pull/2230
+* Always use latest uv version in CI and bump certifi by @ml-evs in https://github.com/datalab-org/datalab/pull/2236
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.8.0-alpha.2...v0.8.0-alpha.3
+
+## v0.8.0-alpha.2 (October 2026)
+
+Relative to the last alpha release, this alpha.2 adds several UI improvements and security fixes, in particular:
+
+- Allowing inventories to be locked down per group
+- A new deployment stats page with time-series resolved graphs
+- XSS fixes for chemical formulae and user display names (see advisory [GHSA-9cgv-hvcw-jxgx](https://github.com/datalab-org/datalab/security/advisories/GHSA-9cgv-hvcw-jxgx) for more info))
+
+### What's Changed
+
+* Add group-based inventory separation for equipment and starting materials by @BenjaminCharmes in https://github.com/datalab-org/datalab/pull/1566
+* Use invoke tasks within cypress tests to create test users by @ml-evs in https://github.com/datalab-org/datalab/pull/2146
+* Fixed login page when URL or LOGO is empty. by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2135
+* Fix for account settings modal getting closed after dialog opens by @ml-evs in https://github.com/datalab-org/datalab/pull/2152
+* Add note about required docker versions by @ml-evs in https://github.com/datalab-org/datalab/pull/2151
+* Make table of contents scrollable by @BenjaminCharmes in https://github.com/datalab-org/datalab/pull/2140
+* Fix attribution of log lines to their real source by @ml-evs in https://github.com/datalab-org/datalab/pull/2155
+* Add tests for the EIS text parsers by @alioramuss in https://github.com/datalab-org/datalab/pull/2098
+* Fixed position of the "actions" menu when items are selected by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/1958
+* Fix `VUE_APP_WEBSITE_TITLE` default by @gpetretto in https://github.com/datalab-org/datalab/pull/2167
+* Redesign deployment stats endpoint and about page by @ml-evs in https://github.com/datalab-org/datalab/pull/2105
+* XSS fixes for chemical formulae and user display names by @ml-evs in https://github.com/datalab-org/datalab/pull/2172
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.8.0-alpha.1...v0.8.0-alpha.2
+
+## v0.8.0-alpha.1 (September 2026)
+
+This is the alpha release of the 0.8.x series, with a great deal of changes and new features! These will be described in more detail in future changelogs, but the headline breaking changes are:
+
+- Support for custom item types as plugins, with custom UIs
+- Switching to pydantic 2 (may require plugin updates -- watch for documentation)
+- Dropping support for Python 3.10
+- Several UI improvements (redesigned account settings, editor options,  refactored data tables, login pages, persistent sessions)
+- Redesigned testing of authentication
+- New locations API for better
+- Ability to create and assign tags to all items
+- Several bug fixes (all important ones backported to 0.7.x already)
+- Many other dependency updates solving open vulnerabilities
+- Blocks stored in separate database collection for better extensibility
+
+### What's Changed
+
+* Drop support for Python 3.10 by @ml-evs in https://github.com/datalab-org/datalab/pull/2027
+* Fix multiselect column filtering in dynamic datatable by @ml-evs in https://github.com/datalab-org/datalab/pull/2032
+* Attempt to fix race condition in e2e tests by @ml-evs in https://github.com/datalab-org/datalab/pull/2034
+* Update to Pydantic v2 by @ml-evs in https://github.com/datalab-org/datalab/pull/1820
+* Properly strip server-computed block data out of webapp requests by @ml-evs in https://github.com/datalab-org/datalab/pull/2044
+* Preliminary support for custom item models by @ml-evs in https://github.com/datalab-org/datalab/pull/1821
+* Add location to all items and `/locations` endpoint, configure pre-defined locations by @OMWalmsley in https://github.com/datalab-org/datalab/pull/2002
+* Fix empty plots for echem block when the data is all rest cycles by @be-smith in https://github.com/datalab-org/datalab/pull/2000
+* Usability improvements for tiptap by @ml-evs in https://github.com/datalab-org/datalab/pull/2053
+* Move component test runner port to fix for macOS by @jdbocarsly in https://github.com/datalab-org/datalab/pull/2056
+* Fix flaky SampleTable component test by @jdbocarsly in https://github.com/datalab-org/datalab/pull/2063
+* Bump navani to 0.1.22 to fix Neware timestamp issue by @be-smith in https://github.com/datalab-org/datalab/pull/2074
+* Bump Debian version to trixie in app docker build by @ml-evs in https://github.com/datalab-org/datalab/pull/2085
+* Refactor DynamicDataTable by @BenjaminCharmes in https://github.com/datalab-org/datalab/pull/1914
+* Redesign account settings to improve usability by @ml-evs in https://github.com/datalab-org/datalab/pull/2104
+* Add location field to all items, sourced from the /locations API by @BenjaminCharmes in https://github.com/datalab-org/datalab/pull/2099
+* Remove defunct `trigger_async` causing `KeyError` when using in situ plugin by @jrneilson in https://github.com/datalab-org/datalab/pull/2095
+* Skip pytest-memray on Windows so the dev group installs by @alioramuss in https://github.com/datalab-org/datalab/pull/2106
+* Use `shutil.disk_usage` instead of `os.statvfs` for free space by @alioramuss in https://github.com/datalab-org/datalab/pull/2107
+* Add a security policy by @ml-evs in https://github.com/datalab-org/datalab/pull/2018
+* Collected dependabot updates by @ml-evs in https://github.com/datalab-org/datalab/pull/2112
+* More collected dependabot updates by @ml-evs in https://github.com/datalab-org/datalab/pull/2118
+* Enable customizable login page by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/1911
+* Install and serve Bokeh properly through yarn by @jdbocarsly in https://github.com/datalab-org/datalab/pull/2052
+* Fixed dropdowns to close when clicking outside by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/1963
+* Separate blocks from items by @gpetretto in https://github.com/datalab-org/datalab/pull/2069
+* Tagging system for items by @gpetretto in https://github.com/datalab-org/datalab/pull/2045
+* Make login page the default and remove config option by @ml-evs in https://github.com/datalab-org/datalab/pull/2129
+* Add remember me button to login page and reintroduce persistent sessions by @ml-evs in https://github.com/datalab-org/datalab/pull/2134
+* Prevent "registration" magic links from attaching new email to existing user by @ml-evs in https://github.com/datalab-org/datalab/pull/2143
+* Add ability to create test users with magic link logins by @davidwaroquiers in https://github.com/datalab-org/datalab/pull/2062
+* Update `TESTING` mode to not affect auth and add new email auth testing setting by @ml-evs in https://github.com/datalab-org/datalab/pull/2121
+* Enable custom Vue UIs and dynamic registration of schema plugins, plus unit handling by @jbouquiaux in https://github.com/datalab-org/datalab/pull/2073
+
+### New Contributors
+
+* @jrneilson made their first contribution in https://github.com/datalab-org/datalab/pull/2095
+* @alioramuss made their first contribution in https://github.com/datalab-org/datalab/pull/2106
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.7.5...v0.8.0-alpha.1
+
+## v0.7.13 (December 2026)
+
+This release backports a large batch of security fixes following independent audits and our own new LLM-driven auditing, with no new *datalab* functionality. All deployments still on the 0.7.x series are strongly encouraged to update to this release, or to [v0.8.0-alpha.6](https://github.com/datalab-org/datalab/releases/tag/v0.8.0-alpha.6), and rebuild their containers.
+
+A huge thanks to @immanuwell and @Judel777 for their responsible disclosures. You can read the full advisories at https://github.com/datalab-org/datalab/security/advisories?state=published, with some brief summaries to follow (see the [v0.8.0-alpha.6 release notes](https://github.com/datalab-org/datalab/releases/tag/v0.8.0-alpha.6) for more context). No evidence has been found of any of the vulnerabilities being exploited, and the fixes have been implemented on a private embargo branch and deployed for the last week. Known deployments were notified during this period and kept abreast of anything we suggested that they patched early.
+
+#### Advisory summary
+
+Only one advisory reached critical severity ([GHSA-g5xr-w7m6-97wv](https://github.com/datalab-org/datalab/security/advisories/GHSA-g5xr-w7m6-97wv)). Reported by @immanuwell (and independently by @Judel777 and our LLM-based system), attackers could take over magic link logins by setting up a malicious web server (at e.g., bad_server.com) and requesting a magic login link for a known user whilst overriding the `referrer` field -- normally this would still require the victim to click the magic link, but email link scanners such as Outlook would also hit the link and allow the attacker to read the token in their server logs. This referrer functionality has been removed entirely, and now magic link emails will only send to the configured *datalab* URL for that instance. All managed deployments were audited and no evidence of this kind of attack in the wild was found.
+
+The remaining advisories, all reported by @Judel777 (concurrently with our new LLM system), required an active user account to exploit:
+
+- **Item creation** ([GHSA-r7qw-3wq4-jx6v](https://github.com/datalab-org/datalab/security/advisories/GHSA-r7qw-3wq4-jx6v), high): the create-item route did not strip blocks, files and other unexpected data, allowing users to claim other users' files and inject malicious data.
+- **XSS**: user-uploaded HTML files are now served sandboxed ([GHSA-c349-vj7h-rcj5](https://github.com/datalab-org/datalab/security/advisories/GHSA-c349-vj7h-rcj5), high), and block IDs and plot callback identifiers are now sanitised ([GHSA-3m58-298f-37m8](https://github.com/datalab-org/datalab/security/advisories/GHSA-3m58-298f-37m8)).
+- **Contact email verification** ([GHSA-9x9v-wmhm-3cch](https://github.com/datalab-org/datalab/security/advisories/GHSA-9x9v-wmhm-3cch)): a user could add someone else's email as their unverified contact address, so that when that person first signed in with a magic link they would be logged in to the attacker's account.
+- **Remote filesystems**: access is now confined to the configured roots to prevent path traversal ([GHSA-c862-ff68-q4mc](https://github.com/datalab-org/datalab/security/advisories/GHSA-c862-ff68-q4mc)), and shell usage has been removed to prevent command execution via SSH imports ([GHSA-rh23-7qgc-2qvv](https://github.com/datalab-org/datalab/security/advisories/GHSA-rh23-7qgc-2qvv)), with warnings added to the documentation.
+- **Permissions** ([GHSA-58pv-2qmh-g7hj](https://github.com/datalab-org/datalab/security/advisories/GHSA-58pv-2qmh-g7hj)): a collaborator with creator access could remove all creators (including the owner) from an item or collection, making it, and a collection's member items, readable by any signed-in user.
+
+We also stopped leaked `related` item IDs from being exported to `.eln` files, and stopped email domain allow lists from matching on substrings.
+
+### What's Changed
+
+* Backport 'Prevent known/leaked 'related' item_ids from being exported to eln file' by @ml-evs in https://github.com/datalab-org/datalab/pull/2318
+* Backport 'Tighten contact email verification rules and prevent hijacking via magic links' by @ml-evs in https://github.com/datalab-org/datalab/pull/2321
+* Backport some latest CI changes to allow 0.7.x to continue by @ml-evs in https://github.com/datalab-org/datalab/pull/2322
+* Backport 'Strip blocks, files and other unexpected data from create sample route' by @ml-evs in https://github.com/datalab-org/datalab/pull/2324
+* Backport 'Sanitise user-uploaded HTML files by `Content-Security-Policy: sandbox`' by @ml-evs in https://github.com/datalab-org/datalab/pull/2335
+* Backport 'Confine remote filesystem access to configured roots and remove shell usage' by @ml-evs in https://github.com/datalab-org/datalab/pull/2339
+* Backport 'Fix guard checking for removal of all creators' by @ml-evs in https://github.com/datalab-org/datalab/pull/2343
+* Backport 'Sanitise block ids, callback JS identifiers and apply new regex' by @ml-evs in https://github.com/datalab-org/datalab/pull/2346
+* Backport 'Prevent referrer from being arbitrarily overridden in magic link' by @ml-evs in https://github.com/datalab-org/datalab/pull/2348
+* Backport 'Prevent email domain allow lists matching on substrings' by @ml-evs in https://github.com/datalab-org/datalab/pull/2349
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.7.12...v0.7.13
 
 ## v0.7.12 (October 2026)
 
