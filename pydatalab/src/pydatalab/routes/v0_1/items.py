@@ -19,7 +19,11 @@ from pydatalab.logger import LOGGER
 from pydatalab.models import ITEM_MODELS, ItemVersion
 from pydatalab.models.items import Item
 from pydatalab.models.relationships import RelationshipType
-from pydatalab.models.utils import InlineSubstance, generate_unique_refcode
+from pydatalab.models.utils import (
+    InlineSubstance,
+    generate_unique_refcode,
+    validate_block_id,
+)
 from pydatalab.models.versions import (
     CompareVersionsQuery,
     RestoreVersionRequest,
@@ -1735,8 +1739,31 @@ def save_item():
             404,
         )
 
+    if "display_order" in updated_data:
+        display_order = updated_data["display_order"]
+        try:
+            if not isinstance(display_order, list) or not all(
+                validate_block_id(b) for b in display_order
+            ):
+                raise BadRequest("`display_order` must be a list of valid block IDs")
+        except ValueError as exc:
+            raise BadRequest(f"`display_order` must be a list of valid block IDs: {exc}") from exc
+
     stored_blocks = item.get("blocks_obj", {})
     for block_id, block_data in updated_data.get("blocks_obj", {}).items():
+        # Every block ID (both the `blocks_obj` key and the block's own `block_id`, which
+        # must agree) must match `BLOCK_ID_REGEX`
+        try:
+            validate_block_id(block_id)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        if not isinstance(block_data, dict):
+            raise BadRequest(f"Block {block_id!r} must be an object.")
+        if block_data.get("block_id", block_id) != block_id:
+            raise BadRequest(
+                f"Block ID {block_data.get('block_id')!r} does not match its key {block_id!r}."
+            )
+
         blocktype = block_data["blocktype"]
 
         block = BLOCK_TYPES.get(blocktype, BLOCK_TYPES["notsupported"]).from_web(

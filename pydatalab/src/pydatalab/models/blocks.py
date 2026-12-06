@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from pydatalab.models.utils import JSON_ENCODERS, PyObjectId
+from pydatalab.models.utils import JSON_ENCODERS, BlockId, PyObjectId
 
 
 class DataBlockResponse(BaseModel):
@@ -14,7 +14,7 @@ class DataBlockResponse(BaseModel):
     blocktype: str
     """The type of the block."""
 
-    block_id: str
+    block_id: BlockId
     """A shorthand random ID for the block."""
 
     item_id: str | None = None
