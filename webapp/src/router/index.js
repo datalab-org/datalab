@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import { createRouter, createWebHistory } from "vue-router";
 import Samples from "../views/Samples.vue";
 import Equipment from "../views/Equipment.vue";
@@ -33,6 +34,20 @@ const routes = [
     name: "login",
     alias: "/next/login",
     component: Login,
+  },
+  {
+    // Emailed sign-in links point here, with the token in the URL fragment
+    path: "/login/confirm",
+    name: "login confirm",
+    component: () => import("../views/EmailSignIn.vue"),
+    props: { mode: "signin" },
+  },
+  {
+    // Emailed contact email verification links point here, with the token in the URL fragment
+    path: "/verify-email",
+    name: "verify email",
+    component: () => import("../views/EmailSignIn.vue"),
+    props: { mode: "verify" },
   },
   {
     path: "/equipment",
@@ -109,8 +124,10 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to, from, next) => {
-  if (to.query.token) {
-    window.location.href = API_URL + "/login/email?token=" + to.query.token;
+  // Links emailed by older versions passed the token in the query string of any page; send
+  // them to the confirmation page, which will report that they are no longer valid
+  if (to.query.token && !["login confirm", "verify email"].includes(to.name)) {
+    next({ name: "login confirm", query: { token: to.query.token } });
     return;
   }
 
@@ -121,7 +138,10 @@ router.beforeEach(async (to, from, next) => {
   // so that sharing links work; the API will reject the request if the token is invalid.
   const hasItemAccessToken = to.name === "edit item" && Boolean(to.query.at);
 
-  if (!user && to.name !== "login" && !hasItemAccessToken) {
+  // Emailed links are opened while signed out (sign-in) or in (verification)
+  const isPublicRoute = ["login", "login confirm", "verify email"].includes(to.name);
+
+  if (!user && !isPublicRoute && !hasItemAccessToken) {
     next({ name: "login", query: { next: to.fullPath } });
     return;
   }
@@ -133,6 +153,8 @@ router.beforeEach(async (to, from, next) => {
   const nameMapping = {
     "starting-materials": "Inventory",
     "item-graph": "Graph View",
+    "login confirm": "Sign in",
+    "verify email": "Verify email",
   };
 
   let formattedName = nameMapping[to.name] || capitalizeFirstLetter(to.name);

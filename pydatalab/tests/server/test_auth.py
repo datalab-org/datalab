@@ -1,4 +1,7 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import datetime
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -7,14 +10,48 @@ from bson import ObjectId
 from flask import session
 
 from pydatalab.routes.v0_1.auth import (
+    EMAIL_LOGIN_EXPIRATION,
+    EMAIL_LOGIN_SESSION_KEY,
     REMEMBER_ME_SESSION_KEY,
     _check_email_domain,
     _generate_and_store_token,
     _is_safe_oauth_next_path,
     _oauth_next_session_key,
+    _redirect_to_referer,
+    _store_magic_link,
     redirect_to_ui,
     store_oauth_next_path,
 )
+
+
+def _bound_email_login(app, client, email, intent="register", remember=False):
+    """Create an email sign-in as if it had been requested by `client`'s browser,
+    returning its token and code."""
+    with app.app_context():
+        login_id, token, code = _store_magic_link(
+            email,
+            intent,
+            remember=remember,
+            lifetime=EMAIL_LOGIN_EXPIRATION,
+            with_code=True,
+        )
+    with client.session_transaction() as sess:
+        sess[EMAIL_LOGIN_SESSION_KEY] = str(login_id)
+    return token, code
+
+
+def _token_from_email(message) -> str:
+    """Extract the sign-in token from the link in an emailed message."""
+    match = re.search(r"#token=([A-Za-z0-9_-]+)", message.body)
+    assert match, message.body
+    return match.group(1)
+
+
+def _code_from_email(message) -> str:
+    """Extract the sign-in code from an emailed message."""
+    match = re.search(r"\b([A-Z2-9]{4}-[A-Z2-9]{4})\b", message.body)
+    assert match, message.body
+    return match.group(1)
 
 
 def test_allow_emails():
@@ -127,13 +164,15 @@ def test_magic_link_account_creation(unauthenticated_client, app, database):
         assert response.json["message"] == "Email sent successfully."
         assert response.status_code == 200
         assert len(outbox) == 1
+        token = _token_from_email(outbox[0])
 
     doc = database.magic_links.find_one()
-    assert "jwt" in doc
+    assert "token_hash" in doc
+    assert token not in str(doc)
 
     with app.extensions["mail"].record_messages() as outbox:
-        response = unauthenticated_client.get(f"/login/email?token={doc['jwt']}")
-        assert response.status_code == 307
+        response = unauthenticated_client.post("/login/email", json={"token": token})
+        assert response.status_code == 200
         new_user = database.users.find_one({"contact_email": "test@datalab-org.io"})
         assert new_user
         assert new_user["account_status"] == "unverified"
@@ -142,9 +181,10 @@ def test_magic_link_account_creation(unauthenticated_client, app, database):
 
 def test_magic_links_expected_failures(unauthenticated_client, app):
     with app.extensions["mail"].record_messages() as outbox:
+        # The web app no longer sends a referrer, so only a missing email is rejected
         response = unauthenticated_client.post(
             "/login/magic-link",
-            json={"email": "test@datalab-org.io"},
+            json={"referrer": "datalab.example.org"},
         )
         assert response.status_code == 400
         assert len(outbox) == 0
@@ -184,7 +224,7 @@ def test_magic_link_auth_can_be_disabled(unauthenticated_client, app, database, 
         assert len(outbox) == 0
         assert database.magic_links.count_documents({}) == 0
 
-        response = unauthenticated_client.get("/login/email?token=unused")
+        response = unauthenticated_client.post("/login/email", json={"token": "unused"})
         assert response.status_code == 403
         assert (
             response.json["message"]
@@ -199,20 +239,19 @@ def test_magic_link_remember_me(unauthenticated_client, app, database, remember)
     cookie; others should end when the browser is closed."""
     database.magic_links.delete_many({})
 
-    with app.extensions["mail"].record_messages():
+    with app.extensions["mail"].record_messages() as outbox:
         response = unauthenticated_client.post(
             "/login/magic-link",
             json={
                 "email": "remember-me@datalab-org.io",
-                "referrer": "datalab.example.org",
                 "remember": remember,
             },
         )
         assert response.status_code == 200
 
-        doc = database.magic_links.find_one()
-        response = unauthenticated_client.get(f"/login/email?token={doc['jwt']}")
-        assert response.status_code == 307
+        token = _token_from_email(outbox[0])
+        response = unauthenticated_client.post("/login/email", json={"token": token})
+        assert response.status_code == 200
 
     cookies = [c for c in response.headers.getlist("Set-Cookie") if c.startswith("session=")]
     assert len(cookies) == 1
@@ -228,12 +267,11 @@ def test_magic_link_for_new_email_does_not_attach_to_current_user(
     """Following a registration link while logged in should create a new account for
     that email, rather than attaching the email to the logged in user's account."""
     email = "new-identity@datalab-org.io"
-    with app.app_context():
-        token = _generate_and_store_token(email, intent="register")
+    token, _ = _bound_email_login(app, session_client, email, intent="register")
 
     with app.extensions["mail"].record_messages():
-        response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+        response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     new_user = database.users.find_one({"identities.identifier": email})
@@ -259,11 +297,10 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
             ],
         }
     )
-    with app.app_context():
-        token = _generate_and_store_token(email, intent="login")
+    token, _ = _bound_email_login(app, session_client, email, intent="login")
 
-    response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+    response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     assert database.users.count_documents({"identities.identifier": email}) == 1
@@ -765,24 +802,18 @@ def test_microsoft_login_bad_api_response(database, app):
         (None, "/"),
     ],
 )
-def test_magic_link_redirect_without_app_url_strips_token(
-    unauthenticated_client, app, monkeypatch, referer, expected_location
-):
-    """Without `APP_URL`, the magic-link login redirects back to the referer, which
-    must not include the token, otherwise the UI redirects back to the API in a loop
-    (see #2067)."""
+def test_redirect_to_referer_strips_token(app, monkeypatch, referer, expected_location):
+    """Without `APP_URL`, logins (now only via OAuth, as magic links require `APP_URL`)
+    redirect back to the referer, which must not include any `token`, otherwise the UI
+    could redirect back to the API in a loop (see #2067)."""
     from pydatalab import config
 
     monkeypatch.setattr(config.CONFIG, "APP_URL", None)
     monkeypatch.setattr(config.CONFIG, "ROOT_PATH", "/")
 
-    email = f"redirect-loop-{ObjectId()}@datalab-org.io"
-    with app.app_context():
-        token = _generate_and_store_token(email, intent="register")
-
     headers = {"Referer": referer} if referer else {}
-    with app.extensions["mail"].record_messages():
-        response = unauthenticated_client.get(f"/login/email?token={token}", headers=headers)
+    with app.test_request_context("/", headers=headers):
+        response = _redirect_to_referer()
     assert response.status_code == 307
     assert response.location == expected_location
 
@@ -805,9 +836,10 @@ def test_magic_link_login_only(unauthenticated_client, app, database, monkeypatc
         assert database.magic_links.count_documents({}) == 0
 
     # Tokens issued before the setting was changed should not create accounts either
-    with app.app_context():
-        token = _generate_and_store_token("new-user@datalab-org.io", intent="register")
-    response = unauthenticated_client.get(f"/login/email?token={token}")
+    token, _ = _bound_email_login(
+        app, unauthenticated_client, "new-user@datalab-org.io", intent="register"
+    )
+    response = unauthenticated_client.post("/login/email", json={"token": token})
     assert response.status_code == 403
     assert database.users.find_one({"contact_email": "new-user@datalab-org.io"}) is None
 
@@ -996,11 +1028,12 @@ def test_unverified_contact_email_does_not_grant_magic_link_login(
         }
     )
 
-    with app.app_context():
-        token = _generate_and_store_token(victim_email, intent="register")
+    token, _ = _bound_email_login(
+        app, unauthenticated_session_client, victim_email, intent="register"
+    )
     with app.extensions["mail"].record_messages():
-        response = unauthenticated_session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+        response = unauthenticated_session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     victim = database.users.find_one({"identities.identifier": victim_email})
     assert victim["_id"] != user_id
@@ -1047,9 +1080,8 @@ def test_unverified_contact_email_does_not_bypass_login_only(
         assert response.status_code == 403
         assert len(outbox) == 0
 
-    with app.app_context():
-        token = _generate_and_store_token(victim_email, intent="login")
-    response = unauthenticated_client.get(f"/login/email?token={token}")
+    token, _ = _bound_email_login(app, unauthenticated_client, victim_email, intent="login")
+    response = unauthenticated_client.post("/login/email", json={"token": token})
     assert response.status_code == 403
     # Following the link proves ownership of the email, so the other account's unverified
     # claim is released even though no account can be registered for it
@@ -1089,7 +1121,7 @@ def test_verification_link_requires_requesting_account_session(
     app.test_client_class = FlaskClient
 
     # Following the link while logged out does not verify the email
-    response = app.test_client().get(f"/login/email?token={token}")
+    response = app.test_client().post("/login/email", json={"token": token})
     assert response.status_code == 403, response.get_data(as_text=True)
     assert not is_verified()
 
@@ -1097,14 +1129,19 @@ def test_verification_link_requires_requesting_account_session(
     other_client = app.test_client()
     with other_client.session_transaction() as sess:
         sess["_user_id"] = str(another_user_id)
-    response = other_client.get(f"/login/email?token={token}")
+    response = other_client.post("/login/email", json={"token": token})
     assert response.status_code == 403, response.get_data(as_text=True)
     assert not is_verified()
 
     # Following it as the requesting account verifies the email
-    response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307, response.get_data(as_text=True)
+    response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.json["intent"] == "verify"
     assert is_verified()
+
+    # Verification links can only be used once
+    response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 400, response.get_data(as_text=True)
 
 
 def test_verification_link_without_user_id_is_rejected(
@@ -1127,7 +1164,7 @@ def test_verification_link_without_user_id_is_rejected(
     )
     with app.app_context():
         token = _generate_and_store_token(email, intent="verify")
-    response = session_client.get(f"/login/email?token={token}")
+    response = session_client.post("/login/email", json={"token": token})
     assert response.status_code == 400
     assert database.users.find_one(
         {"_id": user_id, "identities": {"$elemMatch": {"identifier": email, "verified": False}}}
@@ -1201,10 +1238,11 @@ def test_magic_link_ignores_claim_made_after_release(
     )
 
     def follow_magic_link():
-        with app.app_context():
-            token = _generate_and_store_token(victim_email, intent="register")
+        token, _ = _bound_email_login(
+            app, unauthenticated_session_client, victim_email, intent="register"
+        )
         with app.extensions["mail"].record_messages():
-            return unauthenticated_session_client.get(f"/login/email?token={token}")
+            return unauthenticated_session_client.post("/login/email", json={"token": token})
 
     # The claim blocks the creation of the owner's account (identities are unique across
     # users), but must not log them in to the claimant's account nor verify the claim
@@ -1221,7 +1259,7 @@ def test_magic_link_ignores_claim_made_after_release(
     # Retrying, with the claim no longer re-inserted, releases it and signs the owner in
     monkeypatch.undo()
     response = follow_magic_link()
-    assert response.status_code == 307
+    assert response.status_code == 200
     victim = database.users.find_one({"identities.identifier": victim_email})
     assert victim["_id"] != user_id
     assert victim["identities"][0]["verified"] is True
@@ -1253,3 +1291,279 @@ def test_unrequested_link_notice(monkeypatch):
         ),
     )
     assert "admin@datalab-org.io" in _unrequested_link_notice()
+
+
+# ──────────────────────────────────────────────
+# Browser-bound email sign-in links and codes
+# ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def browser_factory(app):
+    """Returns a factory of test clients with their own cookie jars, i.e., separate browsers."""
+    from flask.testing import FlaskClient
+
+    app.test_client_class = FlaskClient
+    return app.test_client
+
+
+def _request_sign_in(app, browser, email):
+    """Request an email sign-in from `browser`, returning the emailed message."""
+    with app.extensions["mail"].record_messages() as outbox:
+        response = browser.post("/login/magic-link", json={"email": email})
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert len(outbox) == 1
+    return outbox[0]
+
+
+def _logged_in_user_id(browser):
+    with browser.session_transaction() as sess:
+        return sess.get("_user_id")
+
+
+def test_sign_in_email_contents(app, browser_factory, database):
+    """The email links to the confirmation page of the web app at `APP_URL` (with the token
+    in the URL fragment), offers a code, and has both plain-text and HTML bodies."""
+    database.magic_links.delete_many({})
+    message = _request_sign_in(app, browser_factory(), "contents@datalab-org.io")
+
+    token = _token_from_email(message)
+    code = _code_from_email(message)
+    link = f"https://datalab.example.org/login/confirm#token={token}"
+    assert link in message.body
+    assert "?token=" not in message.body
+    assert message.html is not None
+    assert f'href="{link}"' in message.html
+    assert code in message.html
+    assert "Register" in message.html
+    assert "15 minutes" in message.body
+
+    # Only hashes of the token and code are stored
+    doc = database.magic_links.find_one()
+    assert token not in str(doc)
+    assert code.replace("-", "") not in str(doc)
+
+
+def test_sign_in_email_ignores_referrer(app, browser_factory, database):
+    """Any referrer sent by a client is ignored when building the emailed link."""
+    with app.extensions["mail"].record_messages() as outbox:
+        response = browser_factory().post(
+            "/login/magic-link",
+            json={"email": "referrer@datalab-org.io", "referrer": "https://attacker.example"},
+        )
+        assert response.status_code == 200
+    assert "attacker" not in outbox[0].body
+    assert "attacker" not in outbox[0].html
+
+
+def test_sign_in_link_only_works_in_requesting_browser(app, browser_factory, database):
+    """A link opened in another browser (e.g., by a link scanner) is rejected without being
+    used up; it then works once in the requesting browser, and never again."""
+    email = "bound-link@datalab-org.io"
+    requester = browser_factory()
+    token = _token_from_email(_request_sign_in(app, requester, email))
+
+    scanner = browser_factory()
+    response = scanner.post("/login/email", json={"token": token})
+    assert response.status_code == 403
+    assert "browser in which it was requested" in response.json["message"]
+    assert _logged_in_user_id(scanner) is None
+
+    response = requester.post("/login/email", json={"token": token})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    user = database.users.find_one({"identities.identifier": email})
+    assert _logged_in_user_id(requester) == str(user["_id"])
+    assert database.magic_links.count_documents({"email": email}) == 0
+
+    # Single-use, both in the requesting browser and elsewhere
+    assert requester.post("/login/email", json={"token": token}).status_code == 400
+    assert scanner.post("/login/email", json={"token": token}).status_code == 400
+
+    database.users.delete_one({"_id": user["_id"]})
+
+
+def test_sign_in_link_superseded_by_newer_request(app, browser_factory, database):
+    """Only the most recent sign-in requested by a browser can be redeemed there."""
+    email = "superseded@datalab-org.io"
+    browser = browser_factory()
+    old_token = _token_from_email(_request_sign_in(app, browser, email))
+    new_token = _token_from_email(_request_sign_in(app, browser, email))
+
+    assert browser.post("/login/email", json={"token": old_token}).status_code == 403
+    assert browser.post("/login/email", json={"token": new_token}).status_code == 200
+
+    database.users.delete_one({"identities.identifier": email})
+    database.magic_links.delete_many({"email": email})
+
+
+def test_sign_in_code(app, browser_factory, database):
+    """The emailed code signs in the requesting browser (ignoring case, spaces and dashes),
+    but not any other browser."""
+    email = "code@datalab-org.io"
+    requester = browser_factory()
+    code = _code_from_email(_request_sign_in(app, requester, email))
+
+    other = browser_factory()
+    response = other.post("/login/email", json={"code": code})
+    assert response.status_code == 400
+    assert _logged_in_user_id(other) is None
+
+    response = requester.post("/login/email", json={"code": f" {code.lower()} "})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    user = database.users.find_one({"identities.identifier": email})
+    assert _logged_in_user_id(requester) == str(user["_id"])
+
+    # The link from the same email has been used up along with the code
+    assert requester.post("/login/email", json={"code": code}).status_code == 400
+
+    database.users.delete_one({"_id": user["_id"]})
+
+
+def test_sign_in_code_attempts_are_limited(app, browser_factory, database):
+    """After too many incorrect codes the sign-in is discarded, so even the correct code
+    (and the link) no longer work."""
+    from pydatalab.routes.v0_1.auth import EMAIL_LOGIN_MAX_CODE_ATTEMPTS
+
+    email = "guessing@datalab-org.io"
+    browser = browser_factory()
+    message = _request_sign_in(app, browser, email)
+    code, token = _code_from_email(message), _token_from_email(message)
+    wrong_code = "AAAA-AAAA" if code != "AAAA-AAAA" else "BBBB-BBBB"
+
+    for attempt in range(1, EMAIL_LOGIN_MAX_CODE_ATTEMPTS):
+        response = browser.post("/login/email", json={"code": wrong_code})
+        assert response.status_code == 400
+        assert f"{EMAIL_LOGIN_MAX_CODE_ATTEMPTS - attempt} attempt" in response.json["message"]
+
+    response = browser.post("/login/email", json={"code": wrong_code})
+    assert response.status_code == 400
+    assert "Too many incorrect codes" in response.json["message"]
+    assert database.magic_links.count_documents({"email": email}) == 0
+
+    assert browser.post("/login/email", json={"code": code}).status_code == 400
+    assert browser.post("/login/email", json={"token": token}).status_code == 400
+    assert _logged_in_user_id(browser) is None
+
+
+def test_expired_sign_in_is_rejected(app, browser_factory, database):
+    email = "expired@datalab-org.io"
+    browser = browser_factory()
+    message = _request_sign_in(app, browser, email)
+    database.magic_links.update_one(
+        {"email": email},
+        {"$set": {"expires_at": datetime.datetime.now(datetime.timezone.utc)}},
+    )
+
+    assert (
+        browser.post("/login/email", json={"token": _token_from_email(message)}).status_code == 400
+    )
+    assert browser.post("/login/email", json={"code": _code_from_email(message)}).status_code == 400
+    assert _logged_in_user_id(browser) is None
+    database.magic_links.delete_many({"email": email})
+
+
+def test_sign_in_requests_are_rate_limited(app, browser_factory, database):
+    from pydatalab.routes.v0_1.auth import EMAIL_LOGIN_MAX_REQUESTS
+
+    email = "rate-limited@datalab-org.io"
+    database.magic_links.delete_many({"email": email})
+    for _ in range(EMAIL_LOGIN_MAX_REQUESTS):
+        _request_sign_in(app, browser_factory(), email)
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = browser_factory().post("/login/magic-link", json={"email": email})
+        assert response.status_code == 429
+        assert len(outbox) == 0
+    database.magic_links.delete_many({"email": email})
+
+
+def test_pending_sign_in(app, browser_factory, database):
+    """The requesting browser (only) can see which email it is about to sign in as."""
+    email = "pending@datalab-org.io"
+    browser = browser_factory()
+    assert browser.get("/login/email/pending").status_code == 404
+
+    _request_sign_in(app, browser, email)
+    response = browser.get("/login/email/pending")
+    assert response.status_code == 200
+    assert response.json["email"] == email
+
+    assert browser_factory().get("/login/email/pending").status_code == 404
+    database.magic_links.delete_many({"email": email})
+
+
+def test_sign_in_redemption_requires_token_or_code(browser_factory):
+    response = browser_factory().post("/login/email", json={})
+    assert response.status_code == 400
+    # The previous GET endpoint that logged in directly from the link no longer exists
+    assert browser_factory().get("/login/email?token=abc").status_code == 405
+
+
+def test_email_sign_in_tokens_cannot_be_unbound(app):
+    """Email sign-in tokens can only be created bound to the requesting browser."""
+    with app.app_context(), pytest.raises(ValueError):
+        _generate_and_store_token("unbound@datalab-org.io", intent="register")
+
+
+def test_cli_login_tokens_only_for_test_users_in_testing_mode(
+    app, browser_factory, database, monkeypatch
+):
+    """Tokens minted by invoke tasks work in any browser, repeatedly (for the e2e tests),
+    but only for test users in testing mode."""
+    from pydatalab import config
+    from pydatalab.routes.v0_1.auth import TESTING_EMAIL_DOMAIN
+
+    # Test users are created by the invoke tasks before tokens are minted for them
+    email = f"cli-user@{TESTING_EMAIL_DOMAIN}"
+    database.users.insert_one(
+        {
+            "display_name": email,
+            "account_status": "active",
+            "identities": [
+                {"identity_type": "email", "identifier": email, "name": email, "verified": True}
+            ],
+        }
+    )
+    with app.app_context():
+        token = _generate_and_store_token(email, intent="login", channel="cli")
+        real_token = _generate_and_store_token(
+            "real-person@datalab-org.io", intent="register", channel="cli"
+        )
+
+    assert browser_factory().post("/login/email", json={"token": token}).status_code == 403
+
+    monkeypatch.setattr(config.CONFIG, "TESTING", True)
+    for _ in range(2):
+        browser = browser_factory()
+        response = browser.post("/login/email", json={"token": token})
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert _logged_in_user_id(browser) is not None
+
+    response = browser_factory().post("/login/email", json={"token": real_token})
+    assert response.status_code == 403
+
+    database.users.delete_one({"identities.identifier": email})
+    database.magic_links.delete_many({"channel": "cli"})
+
+
+def test_link_email_templates_escape_values(app):
+    """The HTML email is rendered from an autoescaped Jinja template, so values (e.g., the
+    deployment's `APP_URL` or maintainer details) cannot inject markup."""
+    from pydatalab.routes.v0_1.auth import _render_link_email
+
+    with app.test_request_context("/"):
+        text, html_body = _render_link_email(
+            heading="Sign in",
+            intro='<script>alert("x")</script>',
+            button_label="Sign in",
+            link='https://datalab.example.org/login/confirm#token=a"onmouseover="alert(1)',
+            link_instructions="Copy this link:",
+            code="ABCDEFGH",
+            validity="Expires soon.",
+        )
+    assert "<script>" not in html_body
+    assert "&lt;script&gt;" in html_body
+    assert '"onmouseover=' not in html_body
+    assert "ABCD-EFGH" in html_body
+    assert "ABCD-EFGH" in text
+    assert '<script>alert("x")</script>' in text

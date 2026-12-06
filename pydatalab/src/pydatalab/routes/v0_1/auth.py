@@ -1,24 +1,29 @@
 """This module implements functionality for authenticating users
-via OAuth2 providers and JWT, and associating these identities
+via OAuth2 providers and emailed sign-in links, and associating these identities
 with their local accounts.
 
 """
 
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import datetime
+import hashlib
+import hmac
 import os
 import re
 import secrets
 from hashlib import sha512
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import jwt
 from bson import ObjectId
-from flask import Blueprint, Response, g, jsonify, redirect, request, session
+from bson.errors import InvalidId
+from flask import Blueprint, Response, g, jsonify, redirect, render_template, request, session
 from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized, oauth_before_login
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, TooManyRequests
 
 from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
@@ -34,6 +39,30 @@ __all__ = ("AUTH", "OAUTH", "OAUTH_PROXIES")
 
 KEY_LENGTH: int = 32
 LINK_EXPIRATION: datetime.timedelta = datetime.timedelta(hours=1)
+"""Lifetime of contact email verification links and of test-user login tokens."""
+
+EMAIL_LOGIN_EXPIRATION: datetime.timedelta = datetime.timedelta(minutes=15)
+"""Lifetime of the sign-in link and code sent by email."""
+
+EMAIL_LOGIN_SESSION_KEY = "email_login_id"
+"""Session key holding the ID of the email sign-in requested by this browser: the emailed
+link or code can only be redeemed by the browser that requested it, so that link scanners
+and anyone else who sees the email cannot use it."""
+
+EMAIL_LOGIN_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+"""Characters used in sign-in codes, omitting those easily confused (I, O, 0, 1)."""
+EMAIL_LOGIN_CODE_LENGTH = 8
+EMAIL_LOGIN_MAX_CODE_ATTEMPTS = 5
+"""Number of incorrect codes after which a sign-in request is discarded."""
+
+EMAIL_LOGIN_MAX_REQUESTS = 5
+EMAIL_LOGIN_REQUEST_WINDOW: datetime.timedelta = datetime.timedelta(minutes=15)
+"""At most `EMAIL_LOGIN_MAX_REQUESTS` outstanding sign-in emails are sent to an address
+within this window."""
+
+MAGIC_LINK_INVALID_MESSAGE = (
+    "This link is invalid, has expired or has already been used; please request a new one."
+)
 
 TESTING_EMAIL_DOMAIN: str = "datalab.test"
 """The reserved domain (RFC 2606) for test users, which are the only users that can log in
@@ -777,18 +806,100 @@ def find_create_or_modify_user(
         wrapped_login_user(login_user)
 
 
-def _validate_magic_link_request(email: str, referrer: str) -> None:
+def _validate_magic_link_request(email: str, referrer: str | None = None) -> None:
     if CONFIG.DISABLE_MAGIC_LINK_AUTH:
         raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
 
-    if not email:
+    if not email or not isinstance(email, str):
         raise BadRequest("No email provided")
 
     if not re.match(r"^\S+@\S+.\S+$", email):
         raise BadRequest("Invalid email provided.")
 
-    if not referrer:
-        raise BadRequest("Referrer address not provided, please contact the datalab administrator")
+    # Emailed links always point at the configured web app and are redeemed there; they are
+    # never built from client-supplied values (e.g., a referrer), and email sign-in is only
+    # available through the web app (API clients should use API keys or OAuth)
+    if not CONFIG.APP_URL:
+        raise Forbidden(
+            "Magic-link authentication is unavailable as this datalab instance has no `APP_URL` configured."
+        )
+
+    # The web app no longer sends a referrer; one that does not match `APP_URL` is harmless
+    # (it is ignored), but may indicate an attempt to exploit GHSA-g5xr-w7m6-97wv (magic links
+    # sent to arbitrary hosts) or a misconfigured `APP_URL`
+    if referrer and (
+        urlsplit(str(referrer)).netloc.lower() != urlsplit(CONFIG.APP_URL).netloc.lower()
+    ):
+        LOGGER.warning(
+            "Magic-link request for %s with referrer %r that does not match APP_URL, from %s (User-Agent %r)",
+            email,
+            referrer,
+            request.headers.get("X-Forwarded-For", request.remote_addr),
+            request.headers.get("User-Agent"),
+        )
+
+
+def _hash_secret(secret: str) -> str:
+    """Return a keyed hash of a magic-link token or sign-in code for storage, so that
+    a copy of the database alone is not enough to redeem outstanding links.
+
+    """
+    key = (CONFIG.SECRET_KEY or "").encode()
+    return hmac.new(key, secret.encode(), hashlib.sha256).hexdigest()
+
+
+def _normalise_code(code: str) -> str:
+    """Normalise a user-entered sign-in code, ignoring case, spaces and dashes."""
+    return re.sub(r"[\s-]", "", code).upper()
+
+
+def _format_code(code: str) -> str:
+    """Format a sign-in code for display, e.g., `ABCD-EFGH`."""
+    half = len(code) // 2
+    return f"{code[:half]}-{code[half:]}"
+
+
+def _store_magic_link(
+    email: str,
+    intent: str,
+    *,
+    remember: bool = False,
+    channel: str = "email",
+    user_id: str | None = None,
+    lifetime: datetime.timedelta = LINK_EXPIRATION,
+    with_code: bool = False,
+) -> tuple[ObjectId, str, str | None]:
+    """Generate a random magic-link token (and optionally a short sign-in code), and store
+    their hashes in the `magic_links` collection along with what they grant.
+
+    Returns:
+        The ID of the stored document, the token, and the code (if requested).
+
+    """
+    token = secrets.token_urlsafe(KEY_LENGTH)
+    code = (
+        "".join(secrets.choice(EMAIL_LOGIN_CODE_ALPHABET) for _ in range(EMAIL_LOGIN_CODE_LENGTH))
+        if with_code
+        else None
+    )
+    now = datetime.datetime.now(datetime.timezone.utc)
+    document = {
+        "token_hash": _hash_secret(token),
+        "channel": channel,
+        "email": email,
+        "intent": intent,
+        "remember": remember,
+        "created_at": now,
+        "expires_at": now + lifetime,
+    }
+    if code is not None:
+        document["code_hash"] = _hash_secret(code)
+        document["code_attempts"] = 0
+    if user_id is not None:
+        document["user_id"] = str(user_id)
+
+    result = flask_mongo.db.magic_links.insert_one(document)
+    return result.inserted_id, token, code
 
 
 def _generate_and_store_token(
@@ -798,15 +909,18 @@ def _generate_and_store_token(
     channel: str = "email",
     user_id: str | None = None,
 ) -> str:
-    """Generate a JWT for the user with a short expiration and store it in the session.
+    """Generate and store a magic-link token that is not bound to a browser: either a
+    contact email verification link (which can only be redeemed from a session logged in
+    to the account that requested it) or a test-user login token minted by an invoke task
+    (`channel="cli"`, only accepted in testing mode).
 
-    The session itself persists beyond the JWT expiration. The `exp` key is a standard
-    part of JWT that PyJWT treats as an expiration time and will correctly encode the datetime.
+    Email sign-in links are instead created by `generate_and_share_magic_link`, which
+    binds them to the browser that requested them.
 
     Args:
-        email: The user's email address to include in the token.
-        intent: The intent of the magic link, e.g., "register" "verify", or "login".
-        remember: Whether the session created by the magic link should persist
+        email: The email address that the token is for.
+        intent: The intent of the token, e.g., "register", "verify", or "login".
+        remember: Whether the session created by the token should persist
             beyond the browser session.
         channel: How the token is delivered to the user: "email", or "cli" for tokens
             minted directly by invoke tasks, which can only be redeemed by test users
@@ -815,34 +929,17 @@ def _generate_and_store_token(
             verification; the token can then only verify the email on that account.
 
     Returns:
-        The generated JWT token string.
+        The generated token string.
 
     """
-    payload = {
-        "exp": datetime.datetime.now(datetime.timezone.utc) + LINK_EXPIRATION,
-        "email": email,
-        "intent": intent,
-        "remember": remember,
-        "channel": channel,
-    }
-    if user_id is not None:
-        payload["user_id"] = str(user_id)
-
-    token = jwt.encode(
-        payload,
-        CONFIG.SECRET_KEY,
-        algorithm="HS256",
+    if channel == "email" and intent != "verify":
+        raise ValueError(
+            "Email sign-in tokens must be bound to the requesting browser; "
+            "use `generate_and_share_magic_link`."
+        )
+    _, token, _ = _store_magic_link(
+        email, intent, remember=remember, channel=channel, user_id=user_id
     )
-
-    flask_mongo.db.magic_links.insert_one(
-        {
-            "jwt": token,
-            "channel": channel,
-            "email": email,
-            "created_at": datetime.datetime.now(datetime.timezone.utc),
-        }
-    )
-
     return token
 
 
@@ -937,55 +1034,157 @@ def _unrequested_link_notice() -> str:
     return f"If you did not request this link, please do not click it, and let {contact} know."
 
 
-def _send_magic_link_email(
-    email: str, token: str, referrer: str | None, purpose: str = "authorize"
-) -> None:
-    if not referrer:
-        referrer = "https://example.com"
+def _render_link_email(
+    *,
+    heading: str,
+    intro: str,
+    button_label: str,
+    link: str,
+    link_instructions: str,
+    code: str | None,
+    validity: str,
+) -> tuple[str, str]:
+    """Render the plain-text and HTML bodies of an email containing a single action
+    button (with the full link written out underneath for clients that cannot show
+    the button) and, optionally, a sign-in code.
 
-    link = f"{referrer}?token={token}"
-    instance_url = referrer.replace("https://", "")
+    Returns:
+        The plain-text and HTML bodies.
+
+    """
+    context = {
+        "heading": heading,
+        "intro": intro,
+        "button_label": button_label,
+        "link": link,
+        "link_instructions": link_instructions,
+        "code": _format_code(code) if code else None,
+        "validity": validity,
+        "notice": _unrequested_link_notice(),
+    }
+    # Templates ending in `.html` are autoescaped by Flask; the plain-text version is not
+    # rendered as HTML by mail clients, so needs no escaping
+    text = render_template("emails/link_email.txt", **context)
+    html_body = render_template("emails/link_email.html", **context)
+    return text, html_body
+
+
+def _send_magic_link_email(
+    email: str, token: str, purpose: str = "authorize", code: str | None = None
+) -> None:
+    """Email a sign-in (or verification) link containing `token` to `email`.
+
+    The link always points at a page of the web app at the configured `APP_URL`, which
+    redeems the token with the API; it must never be built from any client-supplied value
+    (e.g., a referrer or `Host` header). The token is passed in the URL fragment, which
+    browsers do not send to servers (nor leak via the `Referer` header).
+
+    """
+    if not CONFIG.APP_URL:
+        raise RuntimeError("Cannot send magic link emails without `APP_URL` configured.")
+
+    app_url = CONFIG.APP_URL.rstrip("/")
+    instance_url = re.sub(r"^https?://", "", app_url)
+    same_browser = "Copy and paste this link into the browser in which you requested it:"
 
     if purpose == "authorize":
         user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
-        if user is not None:
-            subject = "datalab Sign-in Magic Link"
-            body = f"Click the link below to sign-in to the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
-        else:
-            subject = "datalab Registration Magic Link"
-            body = f"Click the link below to register for the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
+        action = "sign in to" if user is not None else "register for"
+        subject = "datalab Sign-in Link" if user is not None else "datalab Registration Link"
+        minutes = int(EMAIL_LOGIN_EXPIRATION.total_seconds() // 60)
+        text, html_body = _render_link_email(
+            heading="Sign in to datalab" if user is not None else "Register for datalab",
+            intro=f"Use the button below to {action} the datalab instance at {instance_url}.",
+            button_label="Sign in" if user is not None else "Register",
+            link=f"{app_url}/login/confirm#token={token}",
+            link_instructions=same_browser,
+            code=code,
+            validity=(
+                f"This link{' and code' if code else ''} can only be used once, only in the "
+                f"browser in which you requested {'them' if code else 'it'}, and will expire "
+                f"in {minutes} minutes."
+            ),
+        )
 
     elif purpose == "verify":
         subject = "datalab Email Address Verification"
-        body = f"Click the link below to verify your email address for your account on the datalab instance at {instance_url}, while signed in to that account:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
+        text, html_body = _render_link_email(
+            heading="Verify your email address",
+            intro=(
+                "Use the button below to verify your email address for your account on the "
+                f"datalab instance at {instance_url}, while signed in to that account."
+            ),
+            button_label="Verify email address",
+            link=f"{app_url}/verify-email#token={token}",
+            link_instructions="Copy and paste this link into a browser signed in to your account:",
+            code=None,
+            validity="This link can only be used once, and will expire in 1 hour.",
+        )
 
     else:
         LOGGER.critical("Unknown purpose %s for magic link email", purpose)
         raise RuntimeError("Unknown error occurred")
 
     try:
-        send_mail(email, subject, body)
+        send_mail(email, subject, text, html=html_body)
     except Exception as exc:
         LOGGER.warning("Failed to send email to %s: %s", email, exc)
         raise RuntimeError("Email not sent successfully.")
 
 
+def _check_email_login_rate_limit(email: str) -> None:
+    """Refuse to send more than `EMAIL_LOGIN_MAX_REQUESTS` outstanding sign-in emails
+    to the same address within `EMAIL_LOGIN_REQUEST_WINDOW`.
+
+    """
+    since = datetime.datetime.now(datetime.timezone.utc) - EMAIL_LOGIN_REQUEST_WINDOW
+    recent = flask_mongo.db.magic_links.count_documents(
+        {
+            "email": email,
+            "channel": "email",
+            "code_hash": {"$exists": True},
+            "created_at": {"$gt": since},
+        }
+    )
+    if recent >= EMAIL_LOGIN_MAX_REQUESTS:
+        LOGGER.warning("Rate-limited email sign-in requests for %s", email)
+        raise TooManyRequests(
+            "Too many sign-in emails have been requested for this address; please wait a few minutes and try again."
+        )
+
+
 @EMAIL_BLUEPRINT.route("/magic-link", methods=["POST"])
 def generate_and_share_magic_link():
-    """Generates a JWT-based magic link with which a user can log in, stores it
-    in the database and sends it to the verified email address.
+    """Emails a sign-in link and code to the given address, which can only be redeemed
+    (once) from the browser that made this request, via `POST /login/email`.
+
+    The ID of the pending sign-in is stored in this browser's session; any sign-in
+    previously requested from the same browser is superseded.
 
     """
 
-    request_json = request.get_json()
+    request_json = request.get_json(silent=True) or {}
     email = request_json.get("email")
-    referrer = request_json.get("referrer")
 
-    _validate_magic_link_request(email, referrer)
+    _validate_magic_link_request(email, request_json.get("referrer"))
     _check_user_registration_allowed(email)
+    _check_email_login_rate_limit(email)
     remember = request_json.get("remember") is True
-    token = _generate_and_store_token(email, intent="register", remember=remember)
-    _send_magic_link_email(email, token, referrer)
+
+    login_id, token, code = _store_magic_link(
+        email,
+        "register",
+        remember=remember,
+        lifetime=EMAIL_LOGIN_EXPIRATION,
+        with_code=True,
+    )
+    try:
+        _send_magic_link_email(email, token, code=code)
+    except RuntimeError:
+        flask_mongo.db.magic_links.delete_one({"_id": login_id})
+        raise
+
+    session[EMAIL_LOGIN_SESSION_KEY] = str(login_id)
 
     return jsonify({"status": "success", "message": "Email sent successfully."}), 200
 
@@ -1040,45 +1239,58 @@ def _verify_contact_email(email: str, user_id: str | None) -> None:
     current_user.refresh()
 
 
-@EMAIL_BLUEPRINT.route("/email")
-def email_logged_in():
-    """Endpoint for handling magic link authentication.
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
 
-    - Checks the passed token for as valid JWT in the `magic_links` collection
-    - If found, checks if the user with the decoded email exists in the user
-    collection.
-    - If not found, make the user account and verify their email address,
-    - Authenticate the user for this session.
+
+def _consume_magic_link(link_id: ObjectId) -> dict:
+    """Atomically delete an unexpired magic link, so that it can only be redeemed once.
+
+    Returns:
+        The deleted document.
+
+    Raises:
+        BadRequest: If the link no longer exists or has expired (e.g., it was redeemed
+            concurrently).
 
     """
-    if CONFIG.DISABLE_MAGIC_LINK_AUTH:
-        raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
-
-    args = request.args
-    token = args.get("token")
-    if not token:
-        raise ValueError("Token not provided")
-
-    if not flask_mongo.db.magic_links.find_one({"jwt": token}):
-        raise ValueError("Token not found, please request a new one.")
-
-    data = jwt.decode(
-        token,
-        CONFIG.SECRET_KEY,
-        algorithms=["HS256"],
+    document = flask_mongo.db.magic_links.find_one_and_delete(
+        {"_id": link_id, "expires_at": {"$gt": _now()}}
     )
+    if document is None:
+        raise BadRequest(MAGIC_LINK_INVALID_MESSAGE)
+    return document
 
-    if datetime.datetime.fromtimestamp(
-        data["exp"], tz=datetime.timezone.utc
-    ) < datetime.datetime.now(tz=datetime.timezone.utc):
-        raise ValueError("Token expired, please request a new one.")
 
-    email = data["email"]
-    if not email:
-        raise BadRequest("No email found; please request a new token.")
+def _pending_email_login_id() -> ObjectId | None:
+    """Return the ID of the email sign-in requested by this browser, if any."""
+    login_id = session.get(EMAIL_LOGIN_SESSION_KEY)
+    if not login_id:
+        return None
+    try:
+        return ObjectId(login_id)
+    except (InvalidId, TypeError):
+        session.pop(EMAIL_LOGIN_SESSION_KEY, None)
+        return None
 
-    # Tokens issued before the `channel` claim was added were all sent by email
-    channel = data.get("channel", "email")
+
+def _redeem_token(token: str) -> dict | None:
+    """Redeem a magic-link token, returning the sign-in that it grants, or `None` if the
+    token was a contact email verification link (which never signs anyone in).
+
+    """
+    document = flask_mongo.db.magic_links.find_one(
+        {"token_hash": _hash_secret(token), "expires_at": {"$gt": _now()}}
+    )
+    if document is None:
+        raise BadRequest(MAGIC_LINK_INVALID_MESSAGE)
+
+    email = document["email"]
+    channel = document.get("channel", "email")
+
+    # Test-user tokens minted by invoke tasks are not sent by email, so are only accepted
+    # for the reserved test domain in testing mode; they can be reused until they expire,
+    # so that the e2e tests can log in as the same user repeatedly
     if channel != "email":
         if not CONFIG.TESTING or not email.endswith(f"@{TESTING_EMAIL_DOMAIN}"):
             LOGGER.warning("Rejected %r login token for %s", channel, email)
@@ -1086,24 +1298,144 @@ def email_logged_in():
                 f"Login tokens not sent by email are only accepted for @{TESTING_EMAIL_DOMAIN} "
                 "users when the server is in testing mode."
             )
-    LOGGER.info("Magic-link login for %s via %r token", email, channel)
+        return document
 
     # Verification links only confirm ownership of a contact email for the account that
     # requested it, and only from a session already logged in to that account; they never
     # log anyone in, so that following one cannot land the owner of the email in someone
-    # else's account
-    if data.get("intent") == "verify":
-        _verify_contact_email(email, data.get("user_id"))
-        if CONFIG.APP_URL:
-            return redirect(CONFIG.APP_URL, 307)
-        return _redirect_to_referer()
+    # else's account. As they need that session, a link scanner cannot redeem them, and
+    # they are only used up once the verification succeeds.
+    if document.get("intent") == "verify":
+        _verify_contact_email(email, document.get("user_id"))
+        flask_mongo.db.magic_links.delete_one({"_id": document["_id"]})
+        return None
 
+    # Email sign-in links can only be redeemed by the browser that requested them, so that
+    # link scanners (and anyone else who sees the email) cannot use them; a failed attempt
+    # from another browser does not use up the link
+    if _pending_email_login_id() != document["_id"]:
+        LOGGER.warning("Rejected email sign-in link for %s from a different browser", email)
+        raise Forbidden(
+            "This sign-in link only works in the browser in which it was requested. "
+            "Please open it in that browser, or enter the code from the email there."
+        )
+
+    return _consume_magic_link(document["_id"])
+
+
+def _redeem_code(code: str) -> dict:
+    """Redeem a sign-in code for the email sign-in requested by this browser."""
+    login_id = _pending_email_login_id()
+    if login_id is None:
+        raise BadRequest(
+            "No sign-in has been requested from this browser; please request a new code."
+        )
+
+    # Count the attempt before checking the code, so that concurrent guesses cannot
+    # exceed the limit
+    document = flask_mongo.db.magic_links.find_one_and_update(
+        {
+            "_id": login_id,
+            "expires_at": {"$gt": _now()},
+            "code_attempts": {"$lt": EMAIL_LOGIN_MAX_CODE_ATTEMPTS},
+        },
+        {"$inc": {"code_attempts": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if document is None:
+        session.pop(EMAIL_LOGIN_SESSION_KEY, None)
+        raise BadRequest("This sign-in code has expired or been used; please request a new one.")
+
+    if not hmac.compare_digest(_hash_secret(_normalise_code(code)), document.get("code_hash", "")):
+        remaining = EMAIL_LOGIN_MAX_CODE_ATTEMPTS - document["code_attempts"]
+        LOGGER.warning(
+            "Incorrect sign-in code for %s (%d attempts remaining)", document["email"], remaining
+        )
+        if remaining <= 0:
+            flask_mongo.db.magic_links.delete_one({"_id": login_id})
+            session.pop(EMAIL_LOGIN_SESSION_KEY, None)
+            raise BadRequest("Too many incorrect codes; please request a new one.")
+        raise BadRequest(
+            f"Incorrect code; {remaining} attempt{'s' if remaining != 1 else ''} remaining."
+        )
+
+    return _consume_magic_link(login_id)
+
+
+@EMAIL_BLUEPRINT.route("/email/pending", methods=["GET"])
+def pending_email_login():
+    """Returns the email address of the sign-in requested by this browser, if any, so that
+    the web app can show who the user is about to sign in as.
+
+    """
+    login_id = _pending_email_login_id()
+    document = (
+        flask_mongo.db.magic_links.find_one(
+            {"_id": login_id, "expires_at": {"$gt": _now()}}, {"email": 1}
+        )
+        if login_id is not None
+        else None
+    )
+    if document is None:
+        raise NotFound("No sign-in has been requested from this browser.")
+    return jsonify({"status": "success", "email": document["email"]}), 200
+
+
+@EMAIL_BLUEPRINT.route("/email", methods=["POST"])
+def email_logged_in():
+    """Redeems an emailed sign-in link (`{"token": ...}`) or code (`{"code": ...}`),
+    or a contact email verification link, as sent by `generate_and_share_magic_link` or
+    `routes.v0_1.users.save_user`.
+
+    Sign-in links and codes can only be redeemed once, and only from the browser that
+    requested them. Valid sign-ins then:
+
+    - check if the user with the email exists in the user collection,
+    - if not found, make the user account and verify their email address,
+    - authenticate the user for this session.
+
+    Email sign-in is only offered via the web app, which calls this endpoint from the
+    page that the emailed link points to.
+
+    """
+    if CONFIG.DISABLE_MAGIC_LINK_AUTH:
+        raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
+
+    request_json = request.get_json(silent=True) or {}
+    token = request_json.get("token")
+    code = request_json.get("code")
+
+    if token and isinstance(token, str):
+        data = _redeem_token(token)
+    elif code and isinstance(code, str):
+        data = _redeem_code(code)
+    else:
+        raise BadRequest("No sign-in link or code provided.")
+
+    if data is None:
+        return jsonify({"status": "success", "intent": "verify"}), 200
+
+    if data.get("channel", "email") == "email":
+        session.pop(EMAIL_LOGIN_SESSION_KEY, None)
+
+    email = data["email"]
+    LOGGER.info("Magic-link login for %s via %r token", email, data.get("channel", "email"))
+    _log_in_with_email(email, data.get("intent"), remember=bool(data.get("remember")))
+
+    return jsonify({"status": "success", "intent": data.get("intent")}), 200
+
+
+def _log_in_with_email(email: str, intent: str | None, remember: bool) -> None:
+    """Log in to (or, for `"register"` intents, create) the account with the verified
+    email identity `email`, now that its owner has proven access to it.
+
+    """
     # A magic link always logs in as the owner of the email; log out any current user
     # so that the email is never attached to their account as a new identity
     if current_user.is_authenticated:
         logout_user()
 
-    if data.get("remember"):
+    if remember:
         session[REMEMBER_ME_SESSION_KEY] = True
     else:
         session.pop(REMEMBER_ME_SESSION_KEY, None)
@@ -1118,7 +1450,7 @@ def email_logged_in():
     # users can always log in
     # Only verified email identities count as existing accounts; unverified contact emails
     # are claims that have not been proven and must not grant access to the account
-    if data.get("intent") == "register" and not find_user_with_identity(
+    if intent == "register" and not find_user_with_identity(
         email, IdentityType.EMAIL, verified_only=True
     ):
         if not _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST):
@@ -1146,10 +1478,6 @@ def email_logged_in():
         create_account=create_account,
         verified_only=True,
     )
-
-    if CONFIG.APP_URL:
-        return redirect(CONFIG.APP_URL, 307)
-    return _redirect_to_referer()
 
 
 @oauth_authorized.connect_via(OAUTH[IdentityType.GITHUB])

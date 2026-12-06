@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import importlib
 import json
 import os
@@ -628,7 +630,8 @@ def list_test_users(_):
     """List test users with magic-link login URLs for the local webapp.
 
     Test users are those with an @datalab.test email, as created by `dev.create-test-user`.
-    Each link is a login token (valid for one hour), minted directly rather than sent by
+    Each link opens the sign-in page of the webapp with a login token (valid for one hour,
+    and reusable until then), minted directly rather than sent by
     email, and only accepted by the server in testing mode. Open each in a separate
     private browser window to be logged in as several users at once.
 
@@ -707,7 +710,7 @@ def list_test_users(_):
     def styled(value: str, code: str) -> str:
         return f"\033[{code}m{value}\033[0m" if use_color and code else value
 
-    login_base_url = f"{CONFIG.APP_URL.rstrip('/')}/?token="
+    login_base_url = f"{CONFIG.APP_URL.rstrip('/')}/login/confirm#token="
     role_colors = {"admin": "31", "manager": "33", "user": "32"}
     print(styled("Test users (links valid for 1 hour, with the server in testing mode)", "1;36"))
     with create_app(env_file=env_path).app_context():

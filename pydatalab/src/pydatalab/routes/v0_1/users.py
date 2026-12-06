@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 from datetime import datetime
 from datetime import timedelta as td
 from datetime import timezone as tz
@@ -8,7 +10,6 @@ from flask_login import current_user
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Unauthorized
 
-from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
 from pydatalab.models.people import AccountStatus, IdentityType, Person
 from pydatalab.mongo import (
@@ -157,7 +158,6 @@ def save_user(user_id):
                 _send_magic_link_email(
                     email=contact_email,
                     token=token,
-                    referrer=CONFIG.APP_URL,
                     purpose="verify",
                 )
             except RuntimeError as e:

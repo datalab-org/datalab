@@ -1,0 +1,45 @@
+{#- This file was edited with the assistance of an AI model and requires human review from the contributor. -#}
+{#- HTML body of emails with a single action link (sign-in and verification); see
+    `pydatalab.routes.v0_1.auth._render_link_email`. All values are autoescaped. -#}
+{%- set font = "font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" -%}
+<!DOCTYPE html>
+<html>
+  <body style="margin: 0; padding: 24px; background-color: #f4f5f7; {{ font }} color: #212529;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+                 style="max-width: 560px; background-color: #ffffff; border-radius: 8px;">
+            <tr>
+              <td style="padding: 32px; {{ font }} font-size: 15px; line-height: 1.5;">
+                <h1 style="margin: 0 0 16px 0; font-size: 20px;">{{ heading }}</h1>
+                <p style="margin: 0 0 24px 0;">{{ intro }}</p>
+                <table role="presentation" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td style="border-radius: 6px; background-color: #0b6bcb;">
+                      <a href="{{ link }}" target="_blank"
+                         style="display: inline-block; padding: 12px 28px; {{ font }}
+                                font-size: 16px; font-weight: bold; color: #ffffff;
+                                text-decoration: none; border-radius: 6px;">{{ button_label }}</a>
+                    </td>
+                  </tr>
+                </table>
+                {%- if code %}
+                <p style="margin: 24px 0 8px 0;">Or enter this code in the sign-in window:</p>
+                <p style="margin: 0; font-family: Consolas, Menlo, monospace; font-size: 24px;
+                          letter-spacing: 4px; font-weight: bold;">{{ code }}</p>
+                {%- endif %}
+                <p style="margin: 24px 0 4px 0; font-size: 13px; color: #6c757d;">
+                  Button not working? {{ link_instructions }}</p>
+                <p style="margin: 0; font-size: 13px; word-break: break-all;">
+                  <a href="{{ link }}" style="color: #0b6bcb;">{{ link }}</a></p>
+                <p style="margin: 24px 0 0 0; font-size: 13px; color: #6c757d;">{{ validity }}</p>
+                <p style="margin: 8px 0 0 0; font-size: 13px; color: #6c757d;">{{ notice }}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

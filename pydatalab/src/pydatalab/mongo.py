@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import atexit
 import hashlib
 import re
@@ -517,6 +519,23 @@ def create_default_indices(
         "block_immutable_id",
         unique=True,
         name="unique block version counter",
+        background=background,
+    )
+
+    # Magic links are looked up by the hash of their token, and removed a day after
+    # creation (they expire well before then; this only keeps the collection small)
+    ret += db.magic_links.create_index(
+        "token_hash", name="magic link token hash", sparse=True, background=background
+    )
+    ret += db.magic_links.create_index(
+        [("email", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)],
+        name="magic link email and creation time",
+        background=background,
+    )
+    ret += db.magic_links.create_index(
+        "created_at",
+        name="magic link expiry",
+        expireAfterSeconds=24 * 60 * 60,
         background=background,
     )
 

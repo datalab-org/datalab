@@ -1,0 +1,16 @@
+{#- This file was edited with the assistance of an AI model and requires human review from the contributor. -#}
+{#- Plain-text body of emails with a single action link (sign-in and verification); see
+    `pydatalab.routes.v0_1.auth._render_link_email`. -#}
+{{ intro }}
+
+{{ link_instructions }}
+
+{{ link }}
+{% if code %}
+Or enter this code in the sign-in window:
+
+{{ code }}
+{% endif %}
+{{ validity }}
+
+{{ notice }}

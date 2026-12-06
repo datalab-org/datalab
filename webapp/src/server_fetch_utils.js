@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // utility functions to deal with fetch server calls
 // all code using fetch should be collected into this file
 
@@ -740,9 +741,9 @@ export function invalidateCurrentUserCache() {
 }
 
 export async function requestMagicLink(email_address, remember = false) {
+  // The emailed link and code can only be redeemed from this browser (via the session cookie)
   return fetch_post(`${API_URL}/login/magic-link`, {
     email: email_address,
-    referrer: window.location.origin,
     remember: remember,
   })
     .then((response_json) => {
@@ -755,6 +756,26 @@ export async function requestMagicLink(email_address, remember = false) {
       });
       return err;
     });
+}
+
+/**
+ * Redeem an emailed sign-in link token or code, or a contact email verification link token.
+ * @param {{token?: string, code?: string}} credentials - Exactly one of the link token or code
+ * @returns {Promise<object>} Resolves with the response (including its `intent`), or rejects
+ * with the error message from the API
+ */
+export function redeemEmailSignIn(credentials) {
+  return fetch_post(`${API_URL}/login/email`, credentials);
+}
+
+/**
+ * Get the email address of the sign-in requested from this browser, if any.
+ * @returns {Promise<string|null>}
+ */
+export function getPendingEmailSignIn() {
+  return fetch_get(`${API_URL}/login/email/pending`)
+    .then((response) => response.email)
+    .catch(() => null);
 }
 
 export function searchUsers(query, nresults = 100) {

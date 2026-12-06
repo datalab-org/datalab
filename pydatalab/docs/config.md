@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Server configuration
 
 This document describes the different options for configuring a *datalab*
@@ -151,10 +153,22 @@ Third-party options with a free tier include [resend](https://resend.com/), whic
 
 The email addresses that are allowed to sign up can be restricted by domain/subdomain using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 
+Email sign-in also requires [`APP_URL`][pydatalab.config.ServerConfig.APP_URL] to be set to the address of the web app, as the emailed links always point there (they are never built from anything sent by the client).
+Email sign-in is only available through the web app; API clients should use API keys or an OAuth login instead.
+
+When a user requests a sign-in email from the web app, they receive both a "Sign in" link and a short code, which:
+
+- can only be used in the browser in which the email was requested, so that email security scanners that follow links (and anyone else who sees the email) cannot use them;
+- can only be used once, and expire after 15 minutes;
+- for the link, only sign in once the user clicks the "Sign in" button on the page that it opens, and for the code, once it is entered in the sign-in window (with a limited number of attempts).
+
+If the link is opened in a different browser (e.g., on another device, or because the mail client opens a different default browser), the user can instead type the code into the sign-in window of the browser in which they requested it.
+At most a few sign-in emails can be requested for the same address within 15 minutes.
+
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
 This hides email authentication from the advertised authentication mechanisms and rejects direct requests to generate or consume magic links.
 
-When a user adds a contact email to their profile, a verification link is sent to that address, which should be opened while signed in to the same account.
+When a user adds a contact email to their profile, a verification link is sent to that address, which should be opened while signed in to the same account; it can only be used once.
 Once verified, the address can also be used to sign in to that account with a magic link.
 
 ### OAuth2

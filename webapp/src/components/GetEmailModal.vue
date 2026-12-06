@@ -1,12 +1,13 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form class="modal-enclosure" @submit.prevent="submitForm">
     <Modal
       :model-value="modelValue"
-      :disable-submit="Boolean(successMessage) || !Boolean(emailAddress)"
+      :disable-submit="disableSubmit"
       @update:model-value="$emit('update:modelValue', $event)"
     >
       <template #body>
-        <div class="form-row">
+        <div v-if="!emailSent" class="form-row">
           <div class="form-group">
             <label v-if="emailRegistrationEnabled" for="email-address" class="col-form-label"
               >Enter your email address to receive a sign-in/registration link:</label
@@ -23,7 +24,31 @@
               required
             />
             <div class="form-error">{{ emailValidationMessage }}</div>
-            <div class="form-success">{{ successMessage }}</div>
+          </div>
+        </div>
+        <div v-else class="form-row">
+          <div class="form-group">
+            <div class="form-success mb-3" data-testid="email-sent-message">
+              Email sent to <strong>{{ emailAddress }}</strong>! Please check your inbox (and spam
+              folder); it may take a few minutes to arrive. Click the link in the email, which must
+              be opened in this browser, or enter the code from the email below.
+            </div>
+            <label for="sign-in-code" class="col-form-label">Sign-in code:</label>
+            <input
+              id="sign-in-code"
+              v-model="code"
+              type="text"
+              class="form-control sign-in-code"
+              autocomplete="one-time-code"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="ABCD-EFGH"
+              data-testid="sign-in-code-input"
+            />
+            <div class="form-error" data-testid="sign-in-code-error">{{ codeErrorMessage }}</div>
+            <button type="button" class="btn btn-link btn-sm px-0 mt-2" @click="startOver">
+              Use a different email address
+            </button>
           </div>
         </div>
       </template>
@@ -33,9 +58,9 @@
 
 <script>
 import Modal from "@/components/Modal.vue";
-import { requestMagicLink } from "@/server_fetch_utils.js";
+import { requestMagicLink, redeemEmailSignIn } from "@/server_fetch_utils.js";
 export default {
-  name: "CreateSampleModal",
+  name: "GetEmailModal",
   components: {
     Modal,
   },
@@ -54,7 +79,9 @@ export default {
       emailSent: false,
       emailError: null,
       emailValidationMessage: "",
-      successMessage: "",
+      code: "",
+      codeErrorMessage: "",
+      isSubmitting: false,
     };
   },
   computed: {
@@ -62,24 +89,59 @@ export default {
       const loginOnly = this.$store.state.serverInfo?.features?.login_only_auth_mechanisms ?? [];
       return !loginOnly.includes("email");
     },
+    disableSubmit() {
+      if (this.isSubmitting) {
+        return true;
+      }
+      return this.emailSent ? !this.code.trim() : !this.emailAddress;
+    },
   },
   methods: {
     async submitForm() {
+      if (this.emailSent) {
+        await this.submitCode();
+      } else {
+        await this.requestEmail();
+      }
+    },
+    async requestEmail() {
       this.validateEmail();
       if (this.emailValidationMessage) {
         return;
       }
+      this.isSubmitting = true;
       let response = await requestMagicLink(this.emailAddress, this.remember);
+      this.isSubmitting = false;
       if (response.status == "success") {
         this.emailSent = true;
-        this.successMessage = `Email sent! Please check your inbox (and spam folder) for a link to ${
-          this.emailRegistrationEnabled ? "sign in or register" : "sign in"
-        }. It may take a few minutes to arrive.`;
       } else {
         this.emailError = true;
         this.emailValidationMessage =
           "Email failed to send; please verify the address you entered and try again.";
       }
+    },
+    async submitCode() {
+      this.isSubmitting = true;
+      this.codeErrorMessage = "";
+      try {
+        await redeemEmailSignIn({ code: this.code });
+        // Full page load so that the app reloads the signed-in user and its startup data
+        const next = this.$route.query.next;
+        const isLocalPath =
+          typeof next === "string" &&
+          next.startsWith("/") &&
+          !next.startsWith("//") &&
+          !next.includes("\\");
+        window.location.href = this.$router.resolve(isLocalPath ? next : { name: "samples" }).href;
+      } catch (error) {
+        this.codeErrorMessage = String(error);
+        this.isSubmitting = false;
+      }
+    },
+    startOver() {
+      this.emailSent = false;
+      this.code = "";
+      this.codeErrorMessage = "";
     },
     validateEmail() {
       if (this.emailAddress == null) {
@@ -102,6 +164,13 @@ export default {
 
 .form-success {
   color: dodgerblue;
+}
+
+.sign-in-code {
+  font-family: var(--font-monospace);
+  font-size: 1.25rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
 }
 
 :deep(.form-error a) {

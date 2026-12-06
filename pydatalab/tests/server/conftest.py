@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 from pathlib import Path
 
 import pymongo
@@ -61,6 +63,7 @@ def app_config(secret_key, files_directory):
         "TESTING": False,
         "ENABLE_TAGS": True,
         "ROOT_PATH": "/",
+        "APP_URL": "https://datalab.example.org",
         "SECRET_KEY": secret_key,
         "AUTO_ACTIVATE_ACCOUNTS": False,
         "EMAIL_AUTO_ACTIVATE_ACCOUNTS": False,
