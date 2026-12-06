@@ -1253,3 +1253,83 @@ def test_unrequested_link_notice(monkeypatch):
         ),
     )
     assert "admin@datalab-org.io" in _unrequested_link_notice()
+
+
+@pytest.mark.parametrize(
+    "referrer",
+    [
+        "https://attacker.example/collect",
+        "https://datalab.example.org.attacker.example",
+        "//attacker.example",
+        "datalab.example.org",
+        "https://datalab.example.org",
+    ],
+)
+def test_magic_link_ignores_client_referrer(
+    unauthenticated_client, app, database, monkeypatch, referrer
+):
+    """The emailed magic link must always point at `APP_URL`, whatever referrer the
+    client sends, otherwise anyone who knows a user's email address could have their
+    login token sent to a host they control."""
+    from pydatalab import config
+
+    monkeypatch.setattr(config.CONFIG, "APP_URL", "https://datalab.example.org/")
+    database.magic_links.delete_many({})
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "referrer-test@datalab-org.io", "referrer": referrer},
+        )
+        assert response.status_code == 200
+        assert len(outbox) == 1
+
+    token = database.magic_links.find_one()["jwt"]
+    body = outbox[0].body
+    assert f"https://datalab.example.org?token={token}" in body
+    assert "attacker" not in body
+    assert body.count(token) == 1
+
+
+def test_magic_link_foreign_referrer_is_logged(unauthenticated_client, app, monkeypatch):
+    from pydatalab.routes.v0_1 import auth
+
+    warning = MagicMock()
+    monkeypatch.setattr(auth.LOGGER, "warning", warning)
+
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "logged@datalab-org.io", "referrer": "https://attacker.example"},
+        )
+        assert response.status_code == 200
+    assert warning.call_count == 1
+    assert "https://attacker.example" in warning.call_args.args
+
+    warning.reset_mock()
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "logged@datalab-org.io", "referrer": "https://datalab.example.org"},
+        )
+        assert response.status_code == 200
+    assert warning.call_count == 0
+
+
+def test_magic_link_requires_app_url(unauthenticated_client, app, database, monkeypatch):
+    """Without `APP_URL` there is no trusted address to build the link from, so no
+    magic links should be generated or sent."""
+    from pydatalab import config
+
+    monkeypatch.setattr(config.CONFIG, "APP_URL", None)
+    database.magic_links.delete_many({})
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "no-app-url@datalab-org.io", "referrer": "https://attacker.example"},
+        )
+        assert response.status_code == 403
+        assert "APP_URL" in response.json["message"]
+        assert len(outbox) == 0
+    assert database.magic_links.count_documents({}) == 0
