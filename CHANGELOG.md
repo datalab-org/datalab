@@ -4,6 +4,42 @@
 > Release candidates and other pre-releases are not included in this changelog; there may be more
 recent changes described in the [release notes on GitHub](https://github.com/datalab-org/datalab/releases).
 
+## v0.7.13 (December 2026)
+
+This release backports a large batch of security fixes following independent audits and our own new LLM-driven auditing, with no new *datalab* functionality. All deployments still on the 0.7.x series are strongly encouraged to update to this release, or to [v0.8.0-alpha.6](https://github.com/datalab-org/datalab/releases/tag/v0.8.0-alpha.6), and rebuild their containers.
+
+A huge thanks to @immanuwell and @Judel777 for their responsible disclosures. You can read the full advisories at https://github.com/datalab-org/datalab/security/advisories?state=published, with some brief summaries to follow (see the [v0.8.0-alpha.6 release notes](https://github.com/datalab-org/datalab/releases/tag/v0.8.0-alpha.6) for more context). No evidence has been found of any of the vulnerabilities being exploited, and the fixes have been implemented on a private embargo branch and deployed for the last week. Known deployments were notified during this period and kept abreast of anything we suggested that they patched early.
+
+### Advisory summary
+
+Only one advisory reached critical severity ([GHSA-g5xr-w7m6-97wv](https://github.com/datalab-org/datalab/security/advisories/GHSA-g5xr-w7m6-97wv)). Reported by @immanuwell (and independently by @Judel777 and our LLM-based system), attackers could take over magic link logins by setting up a malicious web server (at e.g., bad_server.com) and requesting a magic login link for a known user whilst overriding the `referrer` field -- normally this would still require the victim to click the magic link, but email link scanners such as Outlook would also hit the link and allow the attacker to read the token in their server logs. This referrer functionality has been removed entirely, and now magic link emails will only send to the configured *datalab* URL for that instance. All managed deployments were audited and no evidence of this kind of attack in the wild was found.
+
+The remaining advisories, all reported by @Judel777 (concurrently with our new LLM system), required an active user account to exploit:
+
+- **Item creation** ([GHSA-r7qw-3wq4-jx6v](https://github.com/datalab-org/datalab/security/advisories/GHSA-r7qw-3wq4-jx6v), high): the create-item route did not strip blocks, files and other unexpected data, allowing users to claim other users' files and inject malicious data.
+- **XSS**: user-uploaded HTML files are now served sandboxed ([GHSA-c349-vj7h-rcj5](https://github.com/datalab-org/datalab/security/advisories/GHSA-c349-vj7h-rcj5), high), and block IDs and plot callback identifiers are now sanitised ([GHSA-3m58-298f-37m8](https://github.com/datalab-org/datalab/security/advisories/GHSA-3m58-298f-37m8)).
+- **Contact email verification** ([GHSA-9x9v-wmhm-3cch](https://github.com/datalab-org/datalab/security/advisories/GHSA-9x9v-wmhm-3cch)): a user could add someone else's email as their unverified contact address, so that when that person first signed in with a magic link they would be logged in to the attacker's account.
+- **Remote filesystems**: access is now confined to the configured roots to prevent path traversal ([GHSA-c862-ff68-q4mc](https://github.com/datalab-org/datalab/security/advisories/GHSA-c862-ff68-q4mc)), and shell usage has been removed to prevent command execution via SSH imports ([GHSA-rh23-7qgc-2qvv](https://github.com/datalab-org/datalab/security/advisories/GHSA-rh23-7qgc-2qvv)), with warnings added to the documentation.
+- **Permissions** ([GHSA-58pv-2qmh-g7hj](https://github.com/datalab-org/datalab/security/advisories/GHSA-58pv-2qmh-g7hj)): a collaborator with creator access could remove all creators (including the owner) from an item or collection, making it, and a collection's member items, readable by any signed-in user.
+
+We also stopped leaked `related` item IDs from being exported to `.eln` files, and stopped email domain allow lists from matching on substrings.
+
+### What's Changed
+
+* Backport 'Prevent known/leaked 'related' item_ids from being exported to eln file' by @ml-evs in https://github.com/datalab-org/datalab/pull/2318
+* Backport of 'Tighten contact email verification rules and prevent hijacking via magic links' by @ml-evs in https://github.com/datalab-org/datalab/pull/2321
+* Backport some latest CI changes to allow 0.7.x to continue by @ml-evs in https://github.com/datalab-org/datalab/pull/2322
+* Backport 'Strip blocks, files and other unexpected data from create sample route' by @ml-evs in https://github.com/datalab-org/datalab/pull/2324
+* Backport 'Sanitise user-uploaded HTML files by `Content-Security-Policy: sandbox`' by @ml-evs in https://github.com/datalab-org/datalab/pull/2335
+* Backport 'Confine remote filesystem access to configured roots and remove shell usage' by @ml-evs in https://github.com/datalab-org/datalab/pull/2339
+* Backport 'Fix guard checking for removal of all creators' by @ml-evs in https://github.com/datalab-org/datalab/pull/2343
+* Backport 'Sanitise block ids, callback JS identifiers and apply new regex' by @ml-evs in https://github.com/datalab-org/datalab/pull/2346
+* Backport 'Prevent referrer from being arbitrarily overridden in magic link' by @ml-evs in https://github.com/datalab-org/datalab/pull/2348
+* Backport 'Prevent email domain allow lists matching on substrings' by @ml-evs in https://github.com/datalab-org/datalab/pull/2349
+
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.7.12...v0.7.13
+
 ## v0.7.12 (October 2026)
 
 This release backports dependency and image updates that address recent vulnerabilities, with no changes to *datalab* functionality.
