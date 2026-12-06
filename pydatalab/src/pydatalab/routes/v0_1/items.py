@@ -945,7 +945,10 @@ def _process_item_permissions(
         if groups_requested:
             group_ids = list(set(current_group_ids + group_ids))
 
-    if creator_ids:
+    # Whenever creators are requested, the requester and base owner are always kept, so an empty
+    # (or ID-less) creators list cannot orphan an item and make it public. Items that already have
+    # no creators (e.g., group-managed inventory) are left as they are.
+    if creators_requested and (creator_ids or current_creator_ids):
         # Make sure a user cannot remove their own access to an item
         current_user_id = current_user.person.immutable_id
         try:

@@ -408,7 +408,9 @@ def update_collection_permissions(collection_id: str):
                 400,
             )
 
-    if creator_ids and creators_requested:
+    # Whenever creators are requested, the requester and base owner are always kept, so an empty
+    # (or ID-less) creators list cannot orphan a collection and make it (and its items) public
+    if creators_requested and (creator_ids or current_creator_ids):
         current_user_id = current_user.person.immutable_id
         try:
             creator_ids.remove(current_user_id)

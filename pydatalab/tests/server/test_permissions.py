@@ -1069,3 +1069,106 @@ def test_copy_from_collection_shared_item_is_allowed(client, another_client, gro
     assert response.status_code == 201, response.json
     assert response.json["status"] == "success"
     assert response.json["sample_list_entry"]["description"] == source_description
+
+
+def _item_creator_ids(database, refcode):
+    return database.items.find_one({"refcode": refcode}, {"creator_ids": 1})["creator_ids"]
+
+
+def test_empty_creators_cannot_orphan_item(
+    client, another_client, unverified_client, user_id, another_user_id, database
+):
+    """A collaborator sending an empty (or ID-less) creators list must not remove the
+    original owner, nor themselves, and so must not make the item public."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "orphan-me"})
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = client.patch(
+        f"/items/{refcode}/permissions",
+        json={"creators": [{"immutable_id": str(another_user_id)}]},
+    )
+    assert response.status_code == 200
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+    for creators in ([], [{}], [{"immutable_id": None}]):
+        response = another_client.patch(
+            f"/items/{refcode}/permissions", json={"creators": creators}
+        )
+        assert response.status_code == 200, (creators, response.json)
+
+        creator_ids = _item_creator_ids(database, refcode)
+        assert creator_ids[0] == user_id, creators
+        assert another_user_id in creator_ids, creators
+
+        # The item has not become public
+        assert unverified_client.get(f"/items/{refcode}").status_code == 404, creators
+        assert client.get(f"/items/{refcode}").status_code == 200
+        assert another_client.get(f"/items/{refcode}").status_code == 200
+
+    # The owner sending an empty list keeps themselves as the only creator
+    response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
+    assert response.status_code == 200
+    assert _item_creator_ids(database, refcode) == [user_id]
+    assert another_client.get(f"/items/{refcode}").status_code == 404
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+
+def test_empty_creators_cannot_orphan_collection(
+    client, another_client, unverified_client, user_id, another_user_id, database
+):
+    """A collaborator sending an empty creators list for a collection must not remove the
+    original owner, nor expose the collection and its private items to other users."""
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "private-in-collection"}
+    )
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    collection_id = "ownership-test"
+    response = client.put(
+        "/collections",
+        json={"data": {"collection_id": collection_id, "title": "Private", "type": "collections"}},
+    )
+    assert response.status_code == 201, response.json
+    response = client.post(f"/collections/{collection_id}", json={"data": {"refcodes": [refcode]}})
+    assert response.status_code == 200, response.json
+
+    response = client.patch(
+        f"/collections/{collection_id}/permissions",
+        json={"creators": [{"immutable_id": str(another_user_id)}]},
+    )
+    assert response.status_code == 200, response.json
+
+    assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+    for creators in ([], [{}]):
+        response = another_client.patch(
+            f"/collections/{collection_id}/permissions", json={"creators": creators}
+        )
+        assert response.status_code == 200, (creators, response.json)
+
+        creator_ids = database.collections.find_one({"collection_id": collection_id})["creator_ids"]
+        assert creator_ids[0] == user_id, creators
+        assert another_user_id in creator_ids, creators
+
+        # Neither the collection nor its member item have become public
+        assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
+        assert unverified_client.get(f"/items/{refcode}").status_code == 404
+        assert client.get(f"/collections/{collection_id}").status_code == 200
+
+
+def test_empty_creators_on_creatorless_inventory_is_unchanged(client, database):
+    """Inventory items are created without creators; an empty creators list must keep
+    them that way rather than assigning the requester as a creator."""
+    response = client.post(
+        "/new-sample/", json={"type": "starting_materials", "item_id": "creatorless-inventory"}
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+    assert _item_creator_ids(database, refcode) == []
+
+    response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
+    assert response.status_code == 200, response.json
+    assert _item_creator_ids(database, refcode) == []
