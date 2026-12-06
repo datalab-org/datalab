@@ -60,6 +60,9 @@ The `MAIL_PASSWORD` setting should then be provided via a `.env` file.
 
 Third-party options with a free tier include [resend](https://resend.com/), which can be configured to use an appropriate API key, after verifying ownership of the `MAIL_DEFAULT_SENDER` address via DNS (see [resend](https://resend.com/docs/dashboard/domains/introduction) for an example configuration).
 
+Magic links also require [`APP_URL`][pydatalab.config.ServerConfig.APP_URL] to be set to the address of the web app: every emailed link points there, and no magic links will be sent if it is unset.
+Requests from a web app at a different address are still served (with a link to `APP_URL`), but are logged as a warning, as they may indicate a misconfigured `APP_URL` or an attempt to redirect login tokens elsewhere.
+
 The email addresses that are allowed to sign up can be restricted by domain/subdomain using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
