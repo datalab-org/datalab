@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """This module implements functionality for authenticating users
 via OAuth2 providers and JWT, and associating these identities
 with their local accounts.
@@ -23,7 +24,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
 from pydatalab.feature_flags import FEATURE_FLAGS
-from pydatalab.logger import LOGGER
+from pydatalab.logger import LOGGER, mask_email, mask_emails_in_text
 from pydatalab.login import get_by_id
 from pydatalab.models.people import AccountStatus, Identity, IdentityType, Person
 from pydatalab.mongo import flask_mongo, insert_pydantic_model_fork_safe
@@ -548,6 +549,14 @@ def _check_email_domain(email: str, allow_list: list[str] | None) -> bool:
     return False
 
 
+def _loggable_identifier(identifier: str, identity_type: str | IdentityType) -> str:
+    """Returns the identifier of an identity as it may be logged, i.e., with email
+    addresses masked."""
+    if identity_type == IdentityType.EMAIL:
+        return mask_email(identifier)
+    return identifier
+
+
 def _is_login_only(identity_type: str | IdentityType) -> bool:
     """Whether the given identity type is configured to only allow logging in to (or
     connecting to) existing accounts, rather than registering new ones."""
@@ -622,7 +631,9 @@ def _release_unverified_email_claims(email: str, keep_user_id: str | None = None
 
     for user in flask_mongo.db.users.find(query, {"_id": 1, "contact_email": 1}):
         LOGGER.warning(
-            "Releasing unverified email identity %s from user %s", email, str(user["_id"])
+            "Releasing unverified email identity %s from user %s",
+            mask_email(email),
+            str(user["_id"]),
         )
         update: dict = {
             "$pull": {
@@ -744,7 +755,12 @@ def find_create_or_modify_user(
             user = Person.new_user_from_identity(
                 identity, use_display_name=True, account_status=account_status
             )
-            LOGGER.debug("Inserting new user model %s into database", user)
+            LOGGER.debug(
+                "Inserting new %s user with %s identity %s into database",
+                user.account_status,
+                identity_type,
+                _loggable_identifier(identifier, identity_type),
+            )
             try:
                 inserted_id = insert_pydantic_model_fork_safe(user, "users")
             except DuplicateKeyError:
@@ -754,7 +770,7 @@ def find_create_or_modify_user(
                 LOGGER.warning(
                     "Could not create account for %s identity %s as it is held by another account",
                     identity_type,
-                    identifier,
+                    _loggable_identifier(identifier, identity_type),
                 )
                 raise Conflict(
                     "This identity is currently claimed by another account; please try signing in again."
@@ -851,13 +867,13 @@ def _check_user_registration_allowed(email: str) -> None:
 
     if not user:
         if _is_login_only(IdentityType.EMAIL):
-            LOGGER.warning("Did not allow %s to register an account via email", email)
+            LOGGER.warning("Did not allow %s to register an account via email", mask_email(email))
             raise Forbidden(
                 f"No account found for {email}, and email cannot be used to register new accounts on this datalab instance. Please register via another method, or contact the administrator if you believe this is an error."
             )
         allowed = _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST)
         if not allowed:
-            LOGGER.warning("Did not allow %s to register an account", email)
+            LOGGER.warning("Did not allow %s to register an account", mask_email(email))
             raise Forbidden(
                 f"Email address {email} is not allowed to register an account. Please contact the administrator if you believe this is an error."
             )
@@ -915,14 +931,18 @@ def _send_admin_email_notification(user: Person) -> None:
         )
 
     else:
-        LOGGER.critical("Unknown user status %s for new user %s", user.account_status, user)
+        LOGGER.critical(
+            "Unknown user status %s for new user %s", user.account_status, user.immutable_id
+        )
         return
 
     try:
         for email in admin_emails:
             send_mail(email, subject, body)
     except Exception as exc:
-        LOGGER.warning("Failed to send unverified user notification email: %s", exc)
+        LOGGER.warning(
+            "Failed to send unverified user notification email: %s", mask_emails_in_text(exc)
+        )
 
 
 def _unrequested_link_notice() -> str:
@@ -966,7 +986,9 @@ def _send_magic_link_email(
     try:
         send_mail(email, subject, body)
     except Exception as exc:
-        LOGGER.warning("Failed to send email to %s: %s", email, exc)
+        LOGGER.warning(
+            "Failed to send email to %s: %s", mask_email(email), mask_emails_in_text(exc)
+        )
         raise RuntimeError("Email not sent successfully.")
 
 
@@ -1081,12 +1103,12 @@ def email_logged_in():
     channel = data.get("channel", "email")
     if channel != "email":
         if not CONFIG.TESTING or not email.endswith(f"@{TESTING_EMAIL_DOMAIN}"):
-            LOGGER.warning("Rejected %r login token for %s", channel, email)
+            LOGGER.warning("Rejected %r login token for %s", channel, mask_email(email))
             raise Forbidden(
                 f"Login tokens not sent by email are only accepted for @{TESTING_EMAIL_DOMAIN} "
                 "users when the server is in testing mode."
             )
-    LOGGER.info("Magic-link login for %s via %r token", email, channel)
+    LOGGER.info("Magic-link login for %s via %r token", mask_email(email), channel)
 
     # Verification links only confirm ownership of a contact email for the account that
     # requested it, and only from a session already logged in to that account; they never

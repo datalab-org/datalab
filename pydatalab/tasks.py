@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import importlib
 import json
 import os
@@ -456,6 +457,10 @@ dev.add_task(collect_plugin_panels)
         "reload": "Enable the Werkzeug reloader and debugger (disable with --no-reload)",
         "testing": "Enable CONFIG.TESTING if PYDATALAB_TESTING is not already set",
         "debug": "Enable CONFIG.DEBUG if PYDATALAB_DEBUG is not already set",
+        "debug_logs": (
+            "Enable debug-level logs (CONFIG.DEBUG) if PYDATALAB_DEBUG is not already set "
+            "(default; disable with --no-debug-logs)"
+        ),
     }
 )
 def serve(
@@ -465,6 +470,7 @@ def serve(
     reload: bool = True,
     testing: bool = False,
     debug: bool = False,
+    debug_logs: bool = True,
 ):
     """Boot the Flask development server."""
     env_path = _load_dev_env()
@@ -472,7 +478,9 @@ def serve(
     if testing and "PYDATALAB_TESTING" not in os.environ:
         os.environ["PYDATALAB_TESTING"] = "1"
 
-    if debug and "PYDATALAB_DEBUG" not in os.environ:
+    # `CONFIG.DEBUG` is off by default (for deployments), but debug logs are kept on
+    # for the development server unless explicitly configured otherwise
+    if (debug or debug_logs) and "PYDATALAB_DEBUG" not in os.environ:
         os.environ["PYDATALAB_DEBUG"] = "1"
 
     from pydatalab.config import CONFIG

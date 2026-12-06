@@ -1,7 +1,13 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
+
+# `CONFIG.DEBUG` is off by default, but keep debug-level logs in the test suite (they are
+# shown for failing tests); this must be set before `pydatalab.logger` is first imported.
+os.environ.setdefault("PYDATALAB_DEBUG", "1")
 
 
 @pytest.fixture(scope="session")
