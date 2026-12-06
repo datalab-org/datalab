@@ -16,6 +16,7 @@ from pydatalab.blocks.base import DataBlock
 from pydatalab.logger import LOGGER
 from pydatalab.login import get_by_id
 from pydatalab.models.tasks import BlockProcessingTaskSpec, Task, TaskStage, TaskStatus, TaskType
+from pydatalab.models.utils import BLOCK_ID_REGEX, is_valid_block_id
 from pydatalab.mongo import flask_mongo, get_database
 from pydatalab.permissions import active_users_or_get_only, get_default_permissions
 from pydatalab.scheduler import task_scheduler
@@ -368,6 +369,10 @@ def update_block():
     block_data = request_json["block_data"]
     event_data = request_json.get("event_data", None)
 
+    block_id = block_data.get("block_id")
+    if not is_valid_block_id(block_id):
+        raise BadRequest(f"Invalid block ID {block_id!r}: must match {BLOCK_ID_REGEX!r}.")
+
     block_type = block_data["blocktype"]
 
     if block_type not in BLOCK_TYPES:
@@ -480,6 +485,8 @@ def delete_block():
     request_json = request.get_json()
     item_id = request_json["item_id"]
     block_id = request_json["block_id"]
+    if not is_valid_block_id(block_id):
+        raise BadRequest(f"Invalid block ID {block_id!r}: must match {BLOCK_ID_REGEX!r}.")
 
     # Atomically remove the block from the item and read back its pre-deletion
     # state.
