@@ -1,7 +1,8 @@
 import hashlib
 import warnings
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import bokeh
 import pandas as pd
@@ -68,6 +69,35 @@ class CycleBlock(DataBlock):
         "win_size_1": 1001,
         "derivative_mode": None,
     }
+
+    post_plot_hooks: ClassVar[
+        list[Callable[["CycleBlock", pd.DataFrame, pd.DataFrame | None], None]]
+    ] = []
+    """Hooks called during plot_cycle, receiving (block, unfiltered_df, cycle_summary_df).
+
+    Despite the name, these hooks run *before* any plotting, as soon as the primary
+    (non-comparison) file(s) have been loaded, so that a failure in filtering, derivative
+    computation or plot generation cannot prevent them from running. (The name is kept for
+    compatibility with existing plugins and may be changed later.)
+
+    Plugins can append callables here to extract derived metrics into ``block.data["computed"]``
+    without monkey-patching. Each hook is called once per plot update with the primary
+    (non-comparison) DataFrames.
+
+    ``unfiltered_df`` is the full navani DataFrame re-parsed directly from the source file,
+    bypassing the BDF cache, so instrument-specific columns (e.g. ``unknown_colID_249``) that
+    are not part of the BDF schema are available. Note this incurs an extra file parse when
+    hooks are registered.
+
+    Example::
+
+        from pydatalab.apps.echem import CycleBlock
+
+        def my_hook(block, unfiltered_df, cycle_summary_df):
+            block.data["computed"] = {"my_metric": unfiltered_df["unknown_colID_249"].max()}
+
+        CycleBlock.post_plot_hooks.append(my_hook)
+    """
 
     def _get_characteristic_mass_g(self):
         doc = flask_mongo.db.items.find_one(
@@ -391,6 +421,35 @@ class CycleBlock(DataBlock):
 
         return raw_df, cycle_summary_df, bdf_path, first_file_id
 
+    def _run_post_plot_hooks(
+        self, file_ids: list[ObjectId], cycle_summary_df: pd.DataFrame | None
+    ) -> None:
+        """Run any registered `post_plot_hooks` against the primary file(s) of this block.
+
+        Re-parses from source to get the full unfiltered DataFrame, since the BDF cache
+        only preserves BDF-schema columns and drops instrument-specific ones.
+        A failing hook emits a warning and does not prevent plotting.
+
+        """
+        if not self.post_plot_hooks:
+            return
+
+        file_infos = [get_file_info_by_id(fid, update_if_live=False) for fid in file_ids]
+        locations = [Path(info["location"]) for info in file_infos]
+        try:
+            unfiltered_df = self._parse_echem_files(
+                locations[0], locations if len(locations) > 1 else None
+            )
+        except Exception as exc:
+            warnings.warn(f"post_plot_hook source re-parse failed, hooks will not run: {exc}")
+            return
+
+        for hook in self.post_plot_hooks:
+            try:
+                hook(self, unfiltered_df, cycle_summary_df)
+            except Exception as exc:
+                warnings.warn(f"post_plot_hook {hook!r} failed: {exc}")
+
     def plot_cycle(self):
         """Plots the electrochemical cycling data from the file ID provided in the request."""
         # Legacy support for when file_id was used
@@ -424,6 +483,8 @@ class CycleBlock(DataBlock):
 
         raw_dfs = {}
         cycle_summary_dfs = {}
+        raw_df = None
+        cycle_summary_df = None
 
         if self.data.get("mode") is None:
             self.data["mode"] = "single"
@@ -435,6 +496,7 @@ class CycleBlock(DataBlock):
             raw_df, cycle_summary_df, bdf_path, first_file_id = self._load(
                 file_ids=file_ids, reload=False
             )
+            self._run_post_plot_hooks(file_ids, cycle_summary_df)
             if bdf_path is not None and bdf_path.exists():
                 self.data["bdf_url"] = f"/files/{first_file_id}/{bdf_path.name}"
             elif bdf_path is None and len(file_ids) == 1:
@@ -530,6 +592,7 @@ class CycleBlock(DataBlock):
             self.data["bokeh_plot_data"] = bokeh.embed.json_item(
                 layout, theme=bokeh_plots.DATALAB_BOKEH_THEME
             )
+
         return
 
     @property
