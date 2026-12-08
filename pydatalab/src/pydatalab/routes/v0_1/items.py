@@ -1831,6 +1831,12 @@ def save_item():
         if k in updated_data:
             del updated_data[k]
 
+    # `refcode` is the immutable identifier of an item: it is also the key for the item's
+    # version history and access tokens, so it can never be changed after creation.
+    # The webapp sends the full item back on save, so an unchanged refcode is accepted
+    # (and ignored), but any attempt to change it is rejected outright.
+    requested_refcode = updated_data.pop("refcode", None)
+
     # Inventory items (starting materials and equipment) are editable by their groups,
     # or by anyone if unrestricted; this is handled by the default permissions
     item = flask_mongo.db.items.find_one(
@@ -1845,6 +1851,11 @@ def save_item():
     if not refcode:
         raise InternalServerError(
             f"Item {item_id} does not have a refcode; please report this issue."
+        )
+
+    if requested_refcode is not None and requested_refcode != refcode:
+        raise BadRequest(
+            f"The refcode of an item cannot be changed (current refcode: {refcode!r})."
         )
 
     # Reconcile the incoming blocks against their stored form (the request
