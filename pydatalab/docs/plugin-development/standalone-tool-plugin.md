@@ -1,71 +1,66 @@
 # Developing a standalone tool plugin
 
-The generated standalone project is a real external application with two
-separately started runtimes:
-
-1. a small provider adapter installed in the Datalab API; and
-2. an external web process on its own origin.
+The generated project has a tool provider installed in the datalab API and a
+standalone service on its own origin. Start the service separately.
 
 The [standalone Hello example](https://github.com/Matgenix/datalab-standalone-tool-plugin-example)
-uses Flask and Gunicorn only as a replaceable reference. It keeps no persistent
-external-app login, session, token, database, or result. After the handoff it
-makes one subject-checked Datalab request, renders one message, and discards the
-token.
+uses Flask and Gunicorn. It exchanges the authorization code for a tool access
+token, checks the user ID with one datalab API request, renders the result,
+and discards the token. Its cookies last only for the handoff.
 
-Read the shared [tool plugin guide](tool-plugin.md) first. This page explains
-the external boundary that must remain when the reference stack is replaced.
+Read the shared tool plugin guide first. The same handoff applies when you
+use a different service framework. [Developing tool plugins](tool-plugin.md)
 
-## The minimal flow
+## Browser authorization and service exchange
 
 ```mermaid
 sequenceDiagram
     actor Browser
-    participant Datalab
-    participant External
+    participant API as datalab API
+    participant Service as Standalone service
 
-    Browser->>Datalab: Start tool launch
-    Datalab-->>Browser: External login URL with request code fragment
-    Browser->>External: Submit request code after clearing fragment
-    External-->>Browser: Redirect to Datalab with PKCE challenge
-    Browser->>Datalab: Authorize as the signed-in user
-    Datalab-->>Browser: External callback with authorization code fragment
-    Browser->>External: Submit code after clearing fragment
-    External->>Datalab: Confidential exchange with PKCE verifier
-    Datalab-->>External: Subject and short-lived tool token
-    External->>Datalab: GET current user with tool token
-    Datalab-->>External: Current user
-    External->>External: Verify immutable subject and discard token
-    External-->>Browser: Render one Hello result
+    Browser->>API: Start tool launch
+    API-->>Browser: Service login URL with launch code fragment
+    Browser->>Service: Clear fragment and POST launch code
+    Service-->>Browser: Redirect to datalab with launch code and PKCE challenge
+    Browser->>API: Clear fragment and authorize as the signed-in user
+    API-->>Browser: Navigate to service callback with authorization code fragment
+    Browser->>Service: Clear fragment and POST authorization code
+    Service->>API: Exchange authorization code with client credentials and PKCE verifier
+    API-->>Service: User ID, display name, and tool access token
+    Service->>API: Get current user with tool access token
+    API-->>Service: Current user
+    Service-->>Browser: Render result after verifying the user ID
 ```
 
-The browser never receives the tool token. The first code is bound to the
-signed-in Datalab user, and the second code can be completed only by the
-external browser context holding the short-lived PKCE cookie.
+The launch code is bound to the datalab user who started the launch. datalab
+checks the signed-in user and consumes the launch code before issuing the
+authorization code. The service exchanges it with its client credentials
+and the PKCE verifier. Both codes are single-use and share the expiry set
+when the launch code was issued. The tool access token stays on the server.
 
-This is an OAuth-like authorization-code handoff using the RFC 7636 proof
-construction. Datalab is not presented as a standards-compliant OAuth
-authorization server.
+The handoff is specific to datalab and uses RFC 7636 PKCE with the `S256`
+challenge method. The service sends the challenge for browser authorization
+and keeps the verifier for the exchange.
 
 ## Generated files
 
 | File | Purpose |
 |---|---|
-| `provider.py` | Datalab-side metadata, service launch, confidential authentication, and exchange |
-| `config.py` | Framework-light URL and secret validation shared by both runtimes |
-| `service.py` | Replaceable one-shot external Flask implementation |
+| `provider.py` | Tool metadata, launch code issuance, service authentication, and authorization code exchange |
+| `config.py` | URL and secret validation shared by the provider and service |
+| `service.py` | Standalone Flask service that exchanges the code and renders the result |
 | `templates/page.html` | One small landing, fragment bridge, result, and error template |
 | `.env.example` | Variable names and deliberately unusable placeholders |
-| `Dockerfile` | Optional independent external-service image |
+| `Dockerfile` | Optional standalone service image |
 
-The package initializer exports only its version. Therefore the external
-service can import `config.py` and `service.py` without installing or importing
-`datalab-server`; only the host loads `provider.py` through the
+The standalone service imports `config.py` and `service.py` without a
+`datalab-server` dependency. The datalab API loads `provider.py` through the
 `pydatalab.tools` entry point.
 
-## Provider adapter
+## Tool provider
 
-The provider uses service authentication, not a Datalab browser session, for
-its one route:
+The provider declares service authentication for its exchange route.
 
 ```python
 class HelloStandaloneToolProvider(ToolProvider):
@@ -76,124 +71,109 @@ class HelloStandaloneToolProvider(ToolProvider):
         ...
 ```
 
-`launch()` creates a pending browser-authorized service launch with a fixed
-callback and a five-minute lifetime:
+`launch()` issues a launch code tied to a fixed callback URL and a five-minute
+lifetime. The Hello example uses its tool ID as its client ID.
 
 ```python
-code = grants.issue_service_launch(
-    TOOL_ID,
+client_id = TOOL_ID
+launch_code = grants.issue_service_launch(
+    client_id,
     settings.callback_url,
     lifetime_seconds=5 * 60,
 )
-return f"{settings.login_url}#datalab_launch_code={code}"
+return f"{settings.login_url}#datalab_launch_code={launch_code}"
 ```
 
-The confidential `/exchange` route accepts only an authorization code and PKCE
-verifier, then calls only the browser-bound helper:
+The provider's `/exchange` route accepts an authorization code and PKCE
+verifier from the authenticated service.
 
 ```python
 result = exchange_authorized_service_launch_code(
     authorization_code,
     code_verifier,
-    TOOL_ID,
-    TOOL_ID,
+    tool_id=TOOL_ID,
+    client_id=TOOL_ID,
     tool_session_lifetime_seconds=5 * 60,
 )
 ```
 
-The exchange route calls only the browser-authorized service helper. Client
-credentials authenticate the external process; they do not identify the
-browser user.
+Keep this route restricted to the browser-authorized exchange. The client
+credentials identify the service, and datalab's browser session identifies the
+user.
 
-## External reference process
+## Standalone service
 
 The reference app has only `/`, `/healthz`, `/datalab-login`, and
 `/datalab-callback`. The two handoff GETs use the same tiny page template. Its
 nonce-authorized script reads the fragment, clears the address bar before
 validation, and submits the expected field to the same origin.
 
-The login POST checks its Origin and CSRF cookie, creates an RFC 7636 `S256`
-verifier/challenge pair, stores only the verifier in a five-minute HttpOnly
-cookie, and redirects to Datalab. The callback POST checks a separate CSRF
-cookie and the verifier, performs the confidential exchange, and sends the
-returned token in one backend `DATALAB-API-KEY` request to
-`/v0.1/get-current-user/`. It renders the result only after that response's
-`immutable_id` matches the exchange subject.
+The login POST checks the request origin and CSRF cookie, stores the PKCE
+verifier in a signed five-minute HttpOnly cookie, and redirects to the datalab
+authorization page. That page submits back to datalab and opens the fixed
+service callback with the authorization code in the URL fragment.
 
-The token never enters HTML, JavaScript, browser cookies or storage, URLs,
-logs, or committed configuration. Refreshing the callback result cannot repeat
-the exchange; the user must launch again. A second launch replaces the single
-PKCE cookie, so latest launch wins.
+The callback POST checks the request origin and its own CSRF cookie, retrieves
+the verifier, and exchanges the authorization code. It sends the tool access
+token in a server-side `DATALAB-API-KEY` request to `/v0.1/get-current-user/`.
+It renders the result only if the response's `immutable_id` matches the
+exchange's `user_id`. Keep the token out of browser state and logs. Launch
+again to refresh the result. A new launch replaces the browser's PKCE cookie.
 
-## Configuration and running both runtimes
+## Installation and URLs
 
-For `hello-standalone`, configure:
+Follow the [Hello standalone installation guide](https://github.com/Matgenix/datalab-standalone-tool-plugin-example/blob/main/INSTALL.md)
+to install the tool plugin and start the service from the same release. See
+[deployment](../deployment.md#plugin-provided-standalone-services) for shared
+HTTPS, proxy, and logging requirements.
 
-| Variable | Used by |
+| Term | Used for |
 |---|---|
-| `DATALAB_HELLO_STANDALONE_PUBLIC_URL` | provider and service |
-| `DATALAB_HELLO_STANDALONE_DATALAB_BROWSER_API_URL` | service |
-| `DATALAB_HELLO_STANDALONE_DATALAB_API_URL` | service |
-| `DATALAB_HELLO_STANDALONE_CLIENT_SECRET` | provider and service |
-| `DATALAB_HELLO_STANDALONE_COOKIE_SECRET` | service |
+| Tool public URL | The browser's base URL for the standalone service. Hello accepts only a scheme, host, and optional port. A JupyterHub public URL can also include a path prefix. |
+| Browser-facing datalab API URL | The base URL the browser opens for authorization. |
+| Internal datalab API URL | The base URL the standalone service calls for exchange and subsequent API requests. It can be the same as the browser-facing URL. |
+| datalab webapp URL | The address users open in their browser. The API uses the configured `APP_URL` to recognize the webapp's origin. |
 
-The public URL is an origin without a path. The two Datalab URLs are bases
-before `/v0.1` and may contain a deployment root prefix. All three require HTTPS
-outside explicit loopback development. Generate two distinct secrets of at
-least 32 characters and keep them in deployment secret management, not Git or
-Copier answers.
+Set both datalab API URLs before `/v0.1`, retaining any reverse-proxy prefix.
 
-Install and restart the provider in Datalab:
+## Managing delegated tool sessions
 
-```toml
-dependencies = ["datalab-hello-standalone-tool"]
+Services that keep a browser login or user workspace must recover the immutable
+datalab user ID from their existing session and pass it as `expected_user_id`.
+Verify that the exchange returns the same ID before changing user state.
+Keep tool access tokens in protected server-side storage and define how the
+service handles expiry, logout, and account switches.
 
-[tool.uv.sources]
-datalab-hello-standalone-tool = { path = "../datalab-standalone-tool-plugin-example", editable = true }
-```
+A tool access token uses the account's data permissions at the effective
+`user` role. Its tool ID ties it to a tool that must remain enabled. The
+token can access data beyond the launch selection whenever the account's
+permissions allow it. datalab blocks tool access tokens from actions such
+as editing account profiles or creating long-lived item access.
 
-```shell
-cd pydatalab
-uv run invoke dev.install
-```
+The provider chooses a `ToolSessionPolicy` when issuing the launch code.
 
-Start the external process separately:
+| Policy | Effect |
+|---|---|
+| `REPLACE` | Issues a new session and invalidates previous sessions for that user and tool. |
+| `REUSE_OR_REPLACE` | Reuses the canonical session for that user and tool when the service presents its eligible tool access token. Otherwise it replaces previous sessions. |
+| `INDEPENDENT` | Issues a separate session that can coexist with other sessions. |
 
-```shell
-cd ../datalab-standalone-tool-plugin-example
-uv sync --locked --extra service
-uv run gunicorn --bind 127.0.0.1:8000 \
-  'datalab_hello_standalone_tool.service:create_app()'
-```
+Renewal requires `REUSE_OR_REPLACE`, `allow_session_renewal=True` on the
+launch grant, and an explicit `renew_existing_session` request from the
+service. When eligible, the same tool access token gets a later expiry
+within datalab's lifetime limits. The service is responsible for any user
+confirmation and for retaining the token it offers for reuse.
 
-Installing the plugin does not start this process, and core Compose does not
-own it. The provider wheel and service image must come from the same reviewed
-release. See [deployment](../deployment.md#plugin-provided-standalone-services)
-for proxy and logging requirements.
-
-## When the application grows
-
-The Hello app deliberately stops before application lifecycle. If a real app
-keeps a local login, workspace, token, or other user-owned state, it must:
-
-- recover the already established immutable Datalab subject;
-- require and pass it as `expected_user_id` during exchange;
-- verify the returned subject again before changing local state;
-- protect tokens in a reviewed server-side store; and
-- define renewal, logout, and account-switch behavior.
-
-[`datalab-jupyter`](https://github.com/Matgenix/datalab-jupyter) is the concrete
-reference for a continuing external application. It retains identity and auth
-state, manages user-server lifecycle, and serves durable workspaces. The Hello
-example proves the same external-process boundary without copying those
-features.
+[`datalab-jupyter`](https://github.com/Matgenix/datalab-jupyter) illustrates
+session reuse and renewal for JupyterHub and passes a selection code to the user
+server for an **Open in notebook** launch.
 
 ## Troubleshooting
 
-| Symptom | Likely cause |
+| Symptom | What to check |
 |---|---|
-| Tool is absent | Provider package is not installed, enabled, or loaded after API restart |
-| Launch opens but fails | External service is down, its public URL is wrong, or provider/service releases differ |
-| Authorization fails | Datalab browser user differs from the launch user, or the request expired |
-| Callback fails | PKCE/CSRF cookie is missing, latest launch replaced it, or the code was already consumed |
-| Service returns a generic error | Exchange schema, identity request, or immutable subject check failed |
+| Tool is absent | Check that the plugin is installed and the tool is enabled. Look for provider errors in the API startup log. |
+| Launch opens but fails | Check the tool public URL, service health, and matching provider and service versions. |
+| Authorization fails | Sign into datalab as the launch user and start again for a fresh launch code. |
+| Callback fails | Check the PKCE and CSRF cookies, and start again if the authorization code expired or was consumed. |
+| Service returns a generic error | Check the exchange response, current-user request, and immutable user ID comparison. |

@@ -33,7 +33,7 @@ class ToolRegistry:
     def register(self, provider: ToolProvider, entry_point_name: str | None = None) -> None:
         """Validate and register ``provider``."""
         if not isinstance(provider, ToolProvider):
-            raise TypeError("Tool plugins must be ToolProvider instances")
+            raise TypeError("Tool providers must be ToolProvider instances")
         if not isinstance(provider.metadata, ToolMetadata):
             raise TypeError("Tool provider metadata must be a ToolMetadata instance")
         if provider.blueprint is not None and not isinstance(provider.blueprint, Blueprint):
@@ -50,7 +50,9 @@ class ToolRegistry:
                 "Service-authenticated tool providers must implement authenticate_service_request()"
             )
         if isinstance(provider.metadata.ui, InAppToolUI) and provider.blueprint is None:
-            raise ValueError("In-app tools must serve their entrypoint from a plugin blueprint")
+            raise ValueError(
+                "In-app tools must serve their frontend entry point from the provider blueprint"
+            )
         if not TOOL_ID_PATTERN.fullmatch(provider.id):
             raise ValueError(
                 f"Tool provider ID {provider.id!r} must be a lowercase hyphenated slug"

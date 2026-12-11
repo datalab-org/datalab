@@ -44,15 +44,14 @@ Nested core settings use a double underscore in environment-variable names.
 For example, `TOOLS.DISABLED` becomes `PYDATALAB_TOOLS__DISABLED`.
 
 When the frontend and API use different non-loopback origins, set
-`PYDATALAB_APP_URL` to the canonical frontend URL.
+`PYDATALAB_APP_URL` to the canonical datalab webapp URL.
 The tool launch endpoint treats this URL as its trusted browser origin.
 Use HTTPS for this URL outside loopback development and testing.
 
 ## Tools
 
-Installed external tool plugins are enabled by default, for both standalone and
-in-app UI kinds.
-Disable selected plugins with the `TOOLS.DISABLED` set:
+Tools are enabled by default once their provider is loaded, for both in-app
+and standalone tools. List the tool IDs to disable in `TOOLS.DISABLED`.
 
 ```shell
 PYDATALAB_TOOLS__DISABLED='["example-tool", "another-tool"]'
@@ -90,7 +89,7 @@ Plugin-specific settings are owned and documented by each plugin rather than
 `ServerConfig`. For example, see the
 [`datalab-jupyter` installation guide](https://github.com/Matgenix/datalab-jupyter/blob/main/INSTALL.md)
 for its credentials, URLs, and deployment settings. The generic `TOOLS.DISABLED`
-and `TOOLS.ORDER` settings apply to installed tool plugins.
+and `TOOLS.ORDER` settings apply to the tools they provide.
 
 ## Mandatory settings
 

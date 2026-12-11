@@ -68,7 +68,7 @@ class ItemTableSelectionAction(_ImmutableToolModel):
 
 
 class ItemSelection(_ImmutableToolModel):
-    """One validated table-selection action and its ordered item refcodes."""
+    """The selected-items action ID and its ordered item refcodes."""
 
     action_id: str
     item_refcodes: tuple[StrictStr, ...]
@@ -102,7 +102,7 @@ class ToolRouteAuth(str, Enum):
 
 
 class ToolSessionPolicy(str, Enum):
-    """Persistence policy for delegated sessions issued from a launch grant."""
+    """Replacement and reuse policy for delegated tool sessions."""
 
     REPLACE = "replace"
     REUSE_OR_REPLACE = "reuse_or_replace"
@@ -116,14 +116,14 @@ class BaseToolUI(_ImmutableToolModel):
 
 
 class StandaloneToolUI(BaseToolUI):
-    """A tool UI that runs outside the datalab web application."""
+    """A tool UI that opens outside the datalab webapp."""
 
     kind: Literal["standalone"] = "standalone"
     open_mode: _ToolOpenMode = "new_tab"
 
 
 class InAppToolUI(BaseToolUI):
-    """A trusted frontend bundle mounted inside the datalab web application."""
+    """A trusted frontend bundle mounted inside the datalab webapp."""
 
     kind: Literal["in_app"] = "in_app"
     open_mode: _ToolOpenMode = "same_tab"
@@ -148,8 +148,8 @@ class InAppToolUI(BaseToolUI):
             or not segments[-1].endswith(".js")
         ):
             raise ValueError(
-                "In-app tool entrypoints must be canonical relative JavaScript paths below the "
-                "provider namespace"
+                "In-app tool frontend entry points must be canonical relative JavaScript paths "
+                "below the provider namespace"
             )
         return value
 
@@ -178,7 +178,11 @@ class ToolMetadata(_ImmutableToolModel):
 
 @dataclass(frozen=True)
 class ToolContext:
-    """Restricted, immutable current-user data passed to trusted providers."""
+    """Immutable user snapshot for provider callbacks and exchanges.
+
+    Browser callbacks receive the browser user's role. Exchanges report the
+    effective role used by the tool access token.
+    """
 
     user_id: str
     display_name: str | None
@@ -208,7 +212,7 @@ class ToolLaunchGrantIssuer(Protocol):
         session_policy: ToolSessionPolicy = ToolSessionPolicy.REPLACE,
         allow_session_renewal: bool = False,
     ) -> str:
-        """Create a service launch request requiring browser authorization."""
+        """Return a single-use launch code that requires browser authorization."""
 
 
 class ToolProvider:
@@ -222,8 +226,7 @@ class ToolProvider:
     def is_available(self, context: ToolContext) -> bool:
         """Authorize catalog, launch, and browser-route access for ``context``.
 
-        This callback is not used for ``ToolRouteAuth.SERVICE`` routes, which
-        authorize requests through ``authenticate_service_request()`` instead.
+        Service-authenticated routes use ``authenticate_service_request()``.
         """
         return True
 
@@ -240,5 +243,5 @@ class ToolProvider:
         context: ToolContext,
         grants: ToolLaunchGrantIssuer,
     ) -> str | None:
-        """Prepare and return a launch for ``context``."""
+        """Return a standalone launch URL or None for an in-app tool."""
         return None

@@ -193,18 +193,15 @@ docker compose --file docker-compose.prod.yml --profile prod up
 
 ## Plugin-provided standalone services
 
-Installing a standalone tool provider registers discovery and launch integration
-in the datalab API. It does not deploy a separately hosted application. Core
-datalab Compose files do not start plugin-owned services; include a companion
-service only when the plugin's deployment guide explicitly requires it.
+Install the tool plugin in the datalab API to register the provider. Run the
+standalone service separately, following the plugin's deployment guide.
 
-The generated Hello standalone project is such a companion service. Its public
-origin, browser-facing Datalab API base, backend Datalab API base, confidential
-client secret, and cookie-signing secret are independent deployment settings.
-Keep both secrets distinct and outside source control and image layers. Route
-`/datalab-login` and `/datalab-callback` directly to the service, enforce a 2
-KiB request-body limit at the proxy, and health-check `/healthz`. The public and
-both API URLs require TLS outside explicit loopback development.
+For Hello standalone, route `/datalab-login` and `/datalab-callback` directly
+to the service, enforce a 2 KiB request-body limit at the proxy, and
+health-check `/healthz`. The tool public URL and both datalab API URLs require
+TLS outside loopback development. The example's
+[installation guide](https://github.com/Matgenix/datalab-standalone-tool-plugin-example/blob/main/INSTALL.md)
+lists the settings for both processes.
 
 For each standalone service:
 
@@ -222,17 +219,17 @@ For each standalone service:
 4. Identify privileged host resources, such as the Docker socket, and expose
    them only to reviewed immutable code.
 5. Disable request-body logging and logging of `Authorization`, cookies,
-   `DATALAB-API-KEY`, `DATALAB-EXISTING-TOOL-TOKEN`, launch/authorization codes,
-   PKCE verifiers, and redirect `Location` values containing fragments. Verify
-   this through the production proxy.
+   `DATALAB-API-KEY`, `DATALAB-EXISTING-TOOL-TOKEN`, launch codes, authorization
+   codes, selection codes, PKCE verifiers, and redirect `Location` values
+   containing fragments. Verify this through the production proxy.
 
-Browser-login services use existing API and service proxy prefixes for the
-core authorization page and service callback. Serve both fragment-clearing
-pages directly: an intermediate canonical-host or path redirect becomes part of
-the credential boundary because browsers can preserve fragments across it.
+For tools that use browser authorization, route the datalab authorization
+page and service callback through their respective proxy prefixes. Serve both
+fragment-clearing pages directly. Browsers can preserve fragments across
+canonical-host or path redirects.
 Deploy matching reviewed versions of datalab core, the provider, and the
-external service. The provider should expose only the browser-authorized
-exchange used by its external service.
+standalone service. Use the [standalone tool tutorial](plugin-development/standalone-tool-plugin.md)
+for the authorization code exchange.
 
 The plugin repository is the source of truth for service-specific settings,
 artifacts, Compose overlays, and security limitations. For example,

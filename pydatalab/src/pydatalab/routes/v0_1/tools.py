@@ -39,7 +39,7 @@ _SERVICE_LAUNCH_FIELDS = (
     "code_challenge_method",
 )
 _INVALID_SERVICE_LAUNCH_MESSAGE = (
-    "This launch is invalid or has expired. Return to Datalab and launch the tool again."
+    "This launch is invalid or has expired. Return to datalab and launch the tool again."
 )
 
 
@@ -67,7 +67,7 @@ def _service_launch_authorization_page():
     fields = json.dumps(_SERVICE_LAUNCH_FIELDS)
     page = rf"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Opening external service</title></head>
+<head><meta charset="utf-8"><title>Opening tool</title></head>
 <body>
 <p id="fragment-error" hidden>{_INVALID_SERVICE_LAUNCH_MESSAGE}</p>
 <noscript>JavaScript is required to continue this launch.</noscript>
@@ -123,9 +123,9 @@ def _service_launch_navigation_response(location: str):
     target = html.escape(location, quote=True)
     page = f"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Opening external service</title></head>
+<head><meta charset="utf-8"><title>Opening tool</title></head>
 <body>
-<p>Opening external service…</p>
+<p>Opening tool…</p>
 <input id="navigation-target" type="hidden" value="{target}">
 <script nonce="{nonce}">
 "use strict";
@@ -295,7 +295,7 @@ def launch_tool(tool_id: str):
 
 @TOOLS.route("/tools/<string:tool_id>/service-launch/authorize", methods=["GET", "POST"])
 def authorize_service_launch(tool_id: str):
-    """Bind a pending confidential-service launch to the current browser user."""
+    """Authorize the launch code as the signed-in user and open the service callback."""
     if request.query_string:
         return _invalid_service_launch_response()
     if request.method == "GET":
@@ -352,7 +352,7 @@ def authorize_service_launch(tool_id: str):
 @TOOLS.route("/tools/<string:tool_id>/selection/exchange", methods=["POST"])
 @active_users_or_get_only
 def exchange_tool_selection(tool_id: str):
-    """Consume a selected-items handoff from the authenticated delegated tool."""
+    """Redeem a selection code using a tool access token."""
     if not current_user.is_authenticated or not is_tool_access_token_user(current_user):
         return jsonify({"status": "error", "message": "A tool access token is required"}), 403
 

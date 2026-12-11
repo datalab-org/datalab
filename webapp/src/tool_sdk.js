@@ -40,7 +40,7 @@ function providerBaseUrl(toolId) {
 function resolveEntrypointUrl(tool) {
   const entrypoint = tool?.ui?.entrypoint;
   if (typeof entrypoint !== "string" || entrypoint.length === 0) {
-    throw new Error(`In-app tool ${tool?.id || ""} has no frontend entrypoint.`);
+    throw new Error(`In-app tool ${tool?.id || ""} has no frontend entry point.`);
   }
 
   const baseUrl = providerBaseUrl(tool.id);
@@ -49,7 +49,7 @@ function resolveEntrypointUrl(tool) {
     entrypointUrl.origin !== baseUrl.origin ||
     !entrypointUrl.pathname.startsWith(baseUrl.pathname)
   ) {
-    throw new Error(`In-app tool ${tool.id} has an unsafe frontend entrypoint.`);
+    throw new Error(`In-app tool ${tool.id} has an unsafe frontend entry point.`);
   }
   return entrypointUrl.href;
 }

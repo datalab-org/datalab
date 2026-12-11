@@ -27,8 +27,9 @@ At present, a *datalab* plugin is a Python package that registers one or more [d
 Data blocks ingest a file (or set of files) attached to an item and render an interactive view of the parsed data, e.g. an NMR spectrum, an electrochemistry cycler trace, or an XRD pattern.
 Plugins (and deployments) can also register **custom item types**, new top-level item models served through the generic item endpoints (see [below](#custom-item-types)).
 Plugins can ship Vue components for their blocks and item types (see [below](#webapp-components)).
-Tool plugins add in-app or standalone tools through the dedicated framework
-described in [Developing tool plugins](plugin-development/tool-plugin.md).
+The datalab API discovers tool providers from installed tool plugins.
+Providers add in-app or standalone tools, as described in
+[Developing tool plugins](plugin-development/tool-plugin.md).
 Further plugin types, e.g., ingestion hooks, are planned in the future (see [roadmap.md](roadmap.md)); please reach out if you have a specific use case.
 *datalab* discovers them at server startup by enumerating the relevant entry point group, with no changes required to the core code.
 
@@ -86,9 +87,9 @@ If a standalone tool owns a separate service, deploy that service explicitly as
 described in [Plugin-provided standalone services](deployment.md#plugin-provided-standalone-services).
 
 After the restart, confirm that the tool or other plugin feature appears and
-test it as a non-administrator user. Tool plugins are enabled by default;
-[server configuration](config.md#tools) is the single reference for disabling
-or ordering them. Plugin-specific settings remain in the plugin repository.
+test it as a non-administrator user. Tools are enabled by default after their
+providers load. See [server configuration](config.md#tools) to disable or
+order tools by tool ID. Plugin-specific settings remain in the plugin repository.
 
 To upgrade a plugin, review the new release, change its pinned source or version,
 rerun the installation or image build, restart the API, and repeat the check.

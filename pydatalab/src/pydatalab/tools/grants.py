@@ -41,7 +41,7 @@ _PKCE_CHALLENGE_METHOD = "S256"
 
 
 class _DelegatedToolAccessToken(Key):
-    """Stored credentials for one delegated tool session."""
+    """Stored token hash and metadata for one delegated tool session."""
 
     tool_id: str
     client_id: str
@@ -76,7 +76,7 @@ def _now() -> datetime:
 
 @dataclass(frozen=True)
 class DelegatedToolSession:
-    """Tool access token returned once for a delegated tool session."""
+    """Tool access token and expiry returned to the exchange client."""
 
     tool_access_token: str
     expires_at: datetime
@@ -84,7 +84,7 @@ class DelegatedToolSession:
 
 @dataclass(frozen=True)
 class ToolLaunchExchange:
-    """Tool context and delegated tool session produced by a launch code exchange."""
+    """Tool context, delegated tool session, and optional item selection."""
 
     context: ToolContext
     tool_session: DelegatedToolSession
@@ -105,7 +105,7 @@ class _ConsumedLaunchGrant:
 
 @dataclass(frozen=True)
 class ServiceLaunchAuthorization:
-    """Raw authorization code and trusted callback for a browser-authorized launch."""
+    """Single-use authorization code and fixed service callback URL."""
 
     authorization_code: str
     callback_url: str
@@ -212,7 +212,7 @@ class BoundToolLaunchGrantIssuer(ToolLaunchGrantIssuer):
         session_policy: ToolSessionPolicy = ToolSessionPolicy.REPLACE,
         allow_session_renewal: bool = False,
     ) -> str:
-        """Create a service request that requires same-user browser authorization."""
+        """Return a launch code that requires browser authorization by the launch user."""
         validated_callback = validated_external_tool_url(
             callback_url,
             allow_insecure_http=CONFIG.TOOLS.ALLOW_INSECURE_HTTP,
@@ -299,7 +299,7 @@ def authorize_service_launch_code(
     code_challenge: str,
     code_challenge_method: str,
 ) -> ServiceLaunchAuthorization | None:
-    """Authorize one pending service launch as the current Datalab browser user."""
+    """Consume the launch code for the signed-in user and issue a PKCE-bound authorization code."""
     if (
         not isinstance(code, str)
         or not _HANDOFF_CODE_PATTERN.fullmatch(code)
@@ -379,7 +379,7 @@ def issue_tool_selection_code(
     tool_id: str,
     selection: ItemSelection,
 ) -> str:
-    """Issue a short-lived code that hands a selection to its delegated tool."""
+    """Issue a short-lived, single-use selection code for a user and tool."""
     created_at = _now()
     code = secrets.token_urlsafe(32)
     flask_mongo.db.tool_launch_grants.insert_one(
@@ -403,7 +403,7 @@ def consume_tool_selection_code(
     tool_access_token: str,
     expected_user_id: str,
 ) -> ItemSelection | None:
-    """Consume one selection using an active token for the same user and tool."""
+    """Redeem a selection code with an active tool access token for the same user and tool."""
     if not code or not tool_access_token:
         return None
     try:
@@ -496,7 +496,7 @@ def _create_independent_delegated_tool_session(
     client_id: str,
     lifetime_seconds: int,
 ) -> DelegatedToolSession:
-    """Issue a delegated session without replacing another provider session."""
+    """Issue an independent delegated tool session."""
     stored_user_id = ObjectId(user_id)
     created_at = _now()
     expires_at = created_at + timedelta(seconds=lifetime_seconds)
@@ -763,7 +763,7 @@ def _validate_exchange_arguments(
         0 <= minimum_reuse_lifetime_seconds <= tool_session_lifetime_seconds
     ):
         raise ValueError(
-            "Minimum reuse lifetime must be between zero and the delegated session lifetime"
+            "Minimum reuse lifetime must be between zero and the delegated tool session lifetime"
         )
     if candidate_tool_access_token is not None and (
         not isinstance(candidate_tool_access_token, str)
@@ -784,7 +784,7 @@ def _exchange_consumed_launch_grant(
     minimum_reuse_lifetime_seconds: int,
     renew_existing_session: bool,
 ) -> ToolLaunchExchange | None:
-    """Apply existing delegated-session semantics after an atomic grant consume."""
+    """Apply the delegated tool session policy after consuming a launch grant."""
     if renew_existing_session and not grant.allow_session_renewal:
         return None
 
@@ -939,7 +939,7 @@ def exchange_authorized_service_launch_code(
     minimum_reuse_lifetime_seconds: int = 0,
     renew_existing_session: bool = False,
 ) -> ToolLaunchExchange | None:
-    """Exchange a browser-authorized service code using its RFC 7636 proof."""
+    """Exchange an authorization code and PKCE verifier for a delegated tool session."""
     _validate_exchange_arguments(
         tool_id,
         client_id,

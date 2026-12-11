@@ -1,9 +1,9 @@
 # Developing an in-app tool plugin
 
 This tutorial follows the
-[in-app example plugin](https://github.com/Matgenix/datalab-in-app-tool-plugin-example),
-a minimal tool that renders inside datalab and prints one message using the
-frontend SDK.
+[Hello in-app example](https://github.com/Matgenix/datalab-in-app-tool-plugin-example),
+a tool that uses the frontend SDK to display the signed-in user and how many
+samples they can access.
 
 Read the shared [tool plugin development guide](tool-plugin.md) first for the
 project workflow, provider contract, testing, and release checklist. This page
@@ -11,11 +11,10 @@ focuses on the in-app implementation.
 
 ## How it works
 
-The *in-app tool* is more like adding a trusted panel to the datalab webapp than
-opening a separate application. datalab loads the plugin's compiled JavaScript
-bundle, mounts its frontend component below the normal navigation bar, and gives it
-the frontend SDK. The provider's default browser policy automatically protects
-the bundle route.
+An in-app tool runs inside the datalab webapp. datalab loads the tool's compiled
+frontend bundle and mounts its component below the navigation bar. The
+component uses the frontend SDK. The provider's default browser policy
+protects the bundle route.
 
 ```mermaid
 sequenceDiagram
@@ -36,15 +35,8 @@ The example displays one sentence: `Hello <user>. You can access <N> sample(s).`
 
 ## Walk through the example
 
-The example is equivalent to generating an in-app package from the *Copier*
-template:
-
-```shell
-uvx copier copy --trust https://github.com/Matgenix/datalab-tool-plugin-template \
-  datalab-in-app-tool-plugin-example
-```
-
-Use these answers:
+Generate the example with the [project generation steps](tool-plugin.md#create-the-project)
+and the following Copier answers.
 
 ```text
 tool_name = Hello in-app
@@ -55,40 +47,37 @@ tool_open_mode = same_tab
 add_item_table_action = false
 ```
 
-The important files are:
-
 | File | Purpose |
 |---|---|
 | `pyproject.toml` | Declares the package and `pydatalab.tools` entry point |
 | `src/datalab_hello_in_app_tool/provider.py` | Registers metadata and serves the *compiled frontend bundle* |
 | `frontend/src/main.js` | Registers the component with `datalabToolSdk` |
 | `frontend/src/ToolView.vue` | Calls the SDK and renders one sentence |
-| `src/datalab_hello_in_app_tool/static/frontend/tool.js` | Built bundle served to datalab |
+| `src/datalab_hello_in_app_tool/static/frontend/tool.js` | Compiled frontend bundle served by the datalab API |
 
-The provider advertises an *in-app tool*:
+The provider declares `InAppToolUI` in its metadata.
 
 ```python
 metadata = ToolMetadata(
     name="Hello in-app",
+    description="Show the signed-in user and how many samples they can access.",
     ui=InAppToolUI(),
 )
 ```
 
 The default provider `launch()` is sufficient for an in-app tool.
 
-The frontend registers itself with the SDK:
+The frontend bundle registers its component with the frontend SDK.
 
 ```javascript
 window.datalabToolSdk.register(ToolView);
 ```
 
-### Optional: open from an item table
+### Open from an item table
 
-The Hello World keeps `add_item_table_action = false`, so it appears only in
-the Tools interfaces. An in-app tool that operates on selected rows can answer
-`true` instead. *Copier* then asks for an action ID, label, *stable table
-identifiers*, and minimum/maximum selection size, and generates metadata such
-as:
+Hello in-app opens from the Tools menu. To add a selected-items action to
+your own tool, set `add_item_table_action = true`. Copier asks for an action
+ID, label, table IDs, and selection limits.
 
 ```python
 launch_actions = (
@@ -102,21 +91,19 @@ launch_actions = (
 )
 ```
 
-The generated Vue component reads the standard *selection query parameters*:
+The generated Vue component reads the selection from the frontend SDK.
 
 ```javascript
 const { actionId, itemRefcodes } = sdk.selection.current();
 ```
 
-Only ordered immutable *item refcodes* are passed. Fetch current item data
-through the normal *permission-aware API*, because URL input never proves that
-the current user may access an item.
+The selection contains the action ID and ordered item refcodes. Fetch the
+current item data through the datalab API so its permission checks apply.
 
 ## Access and trust model
 
-An in-app plugin does not exchange a *launch code* for a *tool access token*. It is
-already running inside the signed-in datalab web application, so it uses the SDK
-API helpers:
+An in-app tool uses the signed-in datalab browser session through the frontend
+SDK's API helpers.
 
 ```javascript
 const [currentUser, sampleResponse] = await Promise.all([
@@ -125,16 +112,13 @@ const [currentUser, sampleResponse] = await Promise.all([
 ]);
 ```
 
-Those helpers call datalab with the normal *browser session*. Existing datalab
-permissions still apply, but the plugin JavaScript is trusted code executing in
-the user's page. A deployment administrator must review the source, dependencies
-and built bundle before installing or updating the plugin.
+The API applies the signed-in user's permissions. Deployment administrators
+must review the source, dependencies, and compiled frontend bundle before
+installing or updating the plugin.
 
-The example intentionally has no custom data route: ordinary *in-app tools*
-should begin with the SDK and permission-aware core API. A plugin that needs a
-server-side analysis route may add it to the same protected blueprint, but any
-direct *item* or database lookup must still apply object-level datalab
-permissions.
+Hello in-app uses the core API for data access. If your tool needs a
+server-side analysis route, add it to the provider blueprint and check
+permissions on each requested item.
 
 ```mermaid
 flowchart LR
@@ -145,47 +129,29 @@ flowchart LR
     Permissions --> Data[Allowed user data]
 ```
 
-## Build, install and run
+## Run the example
 
-Build the frontend bundle:
-
-```shell
-cd datalab-in-app-tool-plugin-example/frontend
-corepack yarn install --frozen-lockfile
-corepack yarn build
-```
-
-Add the plugin to the datalab checkout's root `plugins.toml`:
+For the project generated at `../my-datalab-tool`, add this editable source
+to the datalab checkout's root `plugins.toml`.
 
 ```toml
 dependencies = ["datalab-hello-in-app-tool"]
 
 [tool.uv.sources]
-datalab-hello-in-app-tool = { path = "../datalab-in-app-tool-plugin-example", editable = true }
+datalab-hello-in-app-tool = { path = "../my-datalab-tool", editable = true }
 ```
 
-Install the plugin into the datalab environment:
+Build the frontend bundle and install the plugin using the shared guide.
+[Developing tool plugins](tool-plugin.md#test-and-run-locally)
 
-```shell
-cd pydatalab
-uv run invoke dev.install
-```
-
-For Docker Compose development, rebuild the API image after adding the plugin:
-
-```shell
-docker compose --profile dev up --build
-```
-
-Open datalab, click **Tools**, and choose **Hello in-app**. It will
-open at `/tools/hello-in-app` with the normal datalab navigation still visible.
-The example repository's [installation guide](https://github.com/Matgenix/datalab-in-app-tool-plugin-example/blob/main/INSTALL.md)
-is the source for its exact setup commands.
+Sign in to datalab, click **Tools**, and choose **Hello in-app**. It opens
+at `/tools/hello-in-app`. For the published example, follow the repository's
+[installation guide](https://github.com/Matgenix/datalab-in-app-tool-plugin-example/blob/main/INSTALL.md).
 
 ## Common errors
 
-| Symptom | Likely cause |
+| Symptom | What to check |
 |---|---|
-| Tool does not appear | The package is not installed, the entry point did not load, or the API server was not restarted |
-| Tool page says the module could not be loaded | The built `static/frontend/tool.js` file is missing or the frontend route returned 401 |
-| SDK version error | The plugin bundle was built for a different frontend SDK version |
+| Tool is absent | Check that the plugin is installed and the tool is enabled. Look for provider errors in the API startup log. |
+| Tool page cannot load the frontend bundle | Check that the wheel contains `static/frontend/tool.js` and the user has an active datalab browser session |
+| SDK version error | Check the frontend SDK version declared by the provider |

@@ -162,7 +162,7 @@ class SMTPSettings(BaseModel):
 
 
 class ToolsSettings(BaseModel):
-    """Configuration shared by installed tool plugins."""
+    """Deployment settings shared by installed tool providers."""
 
     model_config = ConfigDict(
         alias_generator=str.lower,
@@ -172,11 +172,11 @@ class ToolsSettings(BaseModel):
 
     ORDER: list[str] = Field(
         default_factory=list,
-        description="Tool plugin IDs in their preferred display order.",
+        description="Tool IDs in their preferred display order.",
     )
     DISABLED: set[str] = Field(
         default_factory=set,
-        description="Installed tool plugin IDs disabled for this deployment.",
+        description="Tool IDs disabled for this deployment.",
     )
     ALLOW_INSECURE_HTTP: bool = Field(
         False,

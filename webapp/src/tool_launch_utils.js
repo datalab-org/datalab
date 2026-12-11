@@ -151,7 +151,7 @@ export async function openTool(tool, router, selection = null) {
 
 export async function openToolForItemSelection(tool, action, items, router) {
   if (!isSupportedTool(tool) || action?.kind !== "item-table-selection") {
-    throw new Error("This tool does not support a table-selection action.");
+    throw new Error("This tool does not support the selected-items action.");
   }
 
   const itemRefcodes = [...new Set(items.map((item) => item?.refcode))];

@@ -11,19 +11,16 @@ and developers with [Developing tool plugins](plugin-development/tool-plugin.md)
 
 ## Open a tool
 
-An installed tool can provide either or both of these entry points:
-
 1. To start without a selection, click **Tools** in the main navigation. Choose
    a tool from the quick list, or choose **All tools** to open the complete
    catalog.
-2. To start with existing items, select rows in a supported table and choose the
-   tool's action from the selected-items menu. Tools decide which tables and
-   selection sizes they support, so an action may not appear for every table or
-   selection.
+2. To start with existing items, select rows in a supported table, open
+   **Actions**, and choose the tool's action. Actions appear in the tables they
+   support. An action can be disabled when you select too few or too many items.
 
-If a tool is missing, first clear the current selection and check **All tools**.
-The tool may also be unavailable to your account, disabled for this deployment,
-or not installed; ask the deployment administrator if it is still absent.
+If an action is missing, check **Tools → All tools**. A tool may be unavailable
+to your account, disabled for this deployment, or missing from the installation.
+Ask the deployment administrator if it is still absent.
 
 Selected-items actions pass item refcodes as input. When the tool loads item
 data through permission-aware datalab interfaces, your account's permissions
@@ -36,20 +33,15 @@ determine which data it can access.
 | **In-app tool** | Below the normal datalab navigation | A focused interface that behaves like part of datalab |
 | **Standalone tool** | A separate application, usually in a new tab | A complete application or working environment with its own interface |
 
-Both types use your current datalab identity and normal data permissions. A
-standalone tool receives temporary, non-administrator access. Its session can
-expire or be replaced when you relaunch the same tool. A trusted provider may
-instead reuse an eligible existing session or create independent concurrent
-sessions; those sessions still have the same user-level authority and expiry
-limits. With an explicit trusted confirmation, a provider may also extend an
-eligible reused session within datalab's rolling and absolute lifetime limits.
-If a tool reports an expired session or HTTP 401, return to datalab and launch
-it again.
+An in-app tool uses your datalab browser session. A standalone tool can request
+a delegated tool session to access your data at the standard user role.
+Depending on the tool, relaunching can replace, reuse, or extend that session.
+If the tool reports an expired session or HTTP 401, return to datalab and
+launch it again.
 
-Do not share a standalone tool's launch URL. It can contain a short-lived,
-single-use code intended only for the application you opened. Long-lived item
-access, such as a QR code for a physical sample, must be created in datalab
-rather than through a tool.
+Keep a standalone tool's launch URL private. It can contain a short-lived,
+single-use launch code. Create long-lived item access in datalab, such as a
+QR code for a physical sample.
 
 Tool plugins are trusted extensions selected by the deployment administrator.
 In particular, an in-app tool runs administrator-approved JavaScript inside the
