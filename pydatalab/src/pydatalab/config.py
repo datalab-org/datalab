@@ -181,8 +181,8 @@ class ToolsSettings(BaseModel):
     ALLOW_INSECURE_HTTP: bool = Field(
         False,
         description=(
-            "Allow standalone tool launch URLs to use non-loopback HTTP for temporary "
-            "trusted testing deployments. This must not be enabled in production."
+            "Allow non-loopback HTTP for standalone tool launch and service callback URLs "
+            "during trusted, temporary testing. Keep disabled in production."
         ),
     )
 

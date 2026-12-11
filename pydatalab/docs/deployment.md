@@ -209,21 +209,22 @@ both API URLs require TLS outside explicit loopback development.
 For each standalone service:
 
 1. Review and pin both the provider package and service artifact.
-2. Use HTTPS and dedicated service credentials. Explicit loopback HTTP is
-   accepted for local development; non-loopback HTTP requires the temporary,
-   deployment-wide `PYDATALAB_TOOLS__ALLOW_INSECURE_HTTP=true` testing exception
-   and is never suitable for production. Keep the service away from the datalab
-   database, server secrets, and unrelated deployment networks.
-   Browser-login service callbacks are stricter: they require HTTPS outside
-   loopback even when that testing exception is enabled.
+2. Use HTTPS and dedicated service credentials in production. Loopback HTTP is
+   available for local development. For a trusted, temporary preview,
+   `PYDATALAB_TOOLS__ALLOW_INSECURE_HTTP=true` lets the datalab API accept
+   non-loopback HTTP launch and service callback URLs. Jupyter supports this
+   preview mode. The Hello standalone example still requires HTTPS outside
+   loopback. A browser handoff over HTTP can expose credentials and user data.
+   Keep the service away from the datalab database, server secrets, and
+   unrelated deployment networks.
 3. Define health checks, backups, storage and retention, resource limits, and
    upgrade and rollback procedures.
 4. Identify privileged host resources, such as the Docker socket, and expose
    them only to reviewed immutable code.
 5. Disable request-body logging and logging of `Authorization`, cookies,
-   `DATALAB-API-KEY`, launch/authorization codes, PKCE verifiers, and redirect
-   `Location` values containing fragments. Verify this through the production
-   proxy.
+   `DATALAB-API-KEY`, `DATALAB-EXISTING-TOOL-TOKEN`, launch/authorization codes,
+   PKCE verifiers, and redirect `Location` values containing fragments. Verify
+   this through the production proxy.
 
 Browser-login services use existing API and service proxy prefixes for the
 core authorization page and service callback. Serve both fragment-clearing

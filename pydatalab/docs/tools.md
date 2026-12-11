@@ -25,9 +25,9 @@ If a tool is missing, first clear the current selection and check **All tools**.
 The tool may also be unavailable to your account, disabled for this deployment,
 or not installed; ask the deployment administrator if it is still absent.
 
-Selected-items actions pass only the items' immutable refcodes. The tool then
-loads the current data through permission-aware datalab interfaces. Items you
-cannot access are not exposed to the tool.
+Selected-items actions pass item refcodes as input. When the tool loads item
+data through permission-aware datalab interfaces, your account's permissions
+determine which data it can access.
 
 ## Tool types
 

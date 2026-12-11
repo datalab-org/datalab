@@ -145,9 +145,9 @@ def check_feature_flags(app):
 
     if CONFIG.TOOLS.ALLOW_INSECURE_HTTP:
         LOGGER.critical(
-            "TOOLS.ALLOW_INSECURE_HTTP is enabled: standalone tools may return plain-HTTP "
-            "launch URLs. This exposes launch codes, tokens, and user data to interception "
-            "and MUST NOT be used in production."
+            "TOOLS.ALLOW_INSECURE_HTTP is enabled: standalone launch and service callback URLs "
+            "may use non-loopback HTTP. This can expose credentials and user data to interception. "
+            "Keep this setting off in production."
         )
 
     if CONFIG.EMAIL_AUTH_SMTP_SETTINGS is None:

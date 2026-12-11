@@ -71,26 +71,26 @@ list follow in alphabetical ID order. Unknown, unavailable, disabled, or
 uninstalled IDs are ignored, allowing the same partial order to be shared by
 deployments with different plugin sets. Duplicate IDs are invalid.
 
-Standalone tools must return HTTPS launch URLs in production. Explicit
-loopback HTTP URLs remain available for local development. A temporary trusted
-testing deployment that cannot use HTTPS may opt in to non-loopback HTTP for
-all installed standalone tools:
+Standalone tool launch and service callback URLs must use HTTPS in production.
+Loopback HTTP is available for local development. A trusted, temporary preview
+deployment can opt in to non-loopback HTTP:
 
 ```shell
 PYDATALAB_TOOLS__ALLOW_INSECURE_HTTP=true
 ```
 
-This deployment-wide exception affects only final browser launch-URL
-validation; it does not weaken authentication, authorization, or token
-exchange. Plain HTTP can nevertheless expose launch codes, tokens, and user
-data, so never enable it in production.
+This setting lets the datalab API accept non-loopback HTTP launch and service
+callback URLs from any installed standalone provider. Authentication,
+authorization, and token exchange still apply. The browser handoff can expose
+credentials and user data over plain HTTP. Keep the setting off in production.
+Individual services can still require HTTPS outside loopback, as the Hello
+standalone example does.
 
 Plugin-specific settings are owned and documented by each plugin rather than
 `ServerConfig`. For example, see the
 [`datalab-jupyter` installation guide](https://github.com/Matgenix/datalab-jupyter/blob/main/INSTALL.md)
-for its credentials, URLs, and deployment settings. The generic `TOOLS.DISABLED` and
-`TOOLS.ORDER` settings still apply to installed tool plugins, while
-`TOOLS.ALLOW_INSECURE_HTTP` applies to every standalone provider.
+for its credentials, URLs, and deployment settings. The generic `TOOLS.DISABLED`
+and `TOOLS.ORDER` settings apply to installed tool plugins.
 
 ## Mandatory settings
 
