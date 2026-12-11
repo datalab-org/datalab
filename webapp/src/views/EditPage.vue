@@ -62,7 +62,8 @@
           menu-testid="add-block-dropdown"
           :suggested-block-types="suggestedBlockTypes"
           :all-block-types="allBlockTypes"
-          :disabled="noBlockTypesAvailable"
+          :disabled="noBlockTypesAvailable || !blocksLoaded"
+          :disabled-title="blocksLoaded ? undefined : 'Loading the item…'"
           @select="newBlock"
         />
         <ExportDropdown
@@ -430,14 +431,16 @@ export default {
   methods: {
     async newBlock(blockType, index = null) {
       this.isLoadingNewBlock = true;
-      this.$refs.blockLoadingIndicator.scrollIntoView({
+      // The indicator is only rendered once the item has loaded; adding a block is not
+      // possible before then, but do not fail before the block is added if it is missing
+      this.$refs.blockLoadingIndicator?.scrollIntoView({
         behavior: "smooth",
       });
       var block_id = await addABlock(this.item_id, blockType, index);
       // close the dropdown and scroll to the new block
       var new_block_el = document.getElementById(block_id);
       this.isLoadingNewBlock = false;
-      new_block_el.scrollIntoView({
+      new_block_el?.scrollIntoView({
         behavior: "smooth",
       });
     },

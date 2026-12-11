@@ -51,7 +51,18 @@ def get_file(file_id: str, filename: str):
         )
 
     path = os.path.join(CONFIG.FILE_DIRECTORY, secure_filename(file_id))
-    return send_from_directory(path, filename)
+    response = send_from_directory(path, filename)
+
+    # Uploaded files are untrusted but share an origin with the API, so scripts in them
+    # must not be able to run with the session of the user who opens them.
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    # PDFs are shown in an iframe by the media block, and Chrome's PDF viewer is not
+    # expected to load in a sandbox. `nosniff` stops other files named `.pdf` from being
+    # treated as HTML.
+    if response.mimetype != "application/pdf":
+        response.headers["Content-Security-Policy"] = "sandbox"
+
+    return response
 
 
 @FILES.route("/upload-file/", methods=["POST"])
@@ -218,57 +229,3 @@ def delete_file_from_sample():
         ),
         200,
     )
-
-
-@FILES.route("/delete-file/", methods=["POST"])
-def delete_file():
-    """delete a data file from the uploads/item_id folder"""
-
-    if not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "Adding a file to a sample requires login.",
-                }
-            ),
-            401,
-        )
-
-    request_json = request.get_json()
-
-    item_id = request_json["item_id"]
-    filename = request_json["filename"]
-
-    secure_item_id = secure_filename(item_id)
-    secure_fname = secure_filename(filename)
-
-    path = os.path.join(CONFIG.FILE_DIRECTORY, secure_item_id, secure_fname)
-
-    if not os.path.isfile(path):
-        return (
-            jsonify(
-                status="error",
-                message=f"Delete failed. file not found: {path}",
-            ),
-            400,
-        )
-
-    result = pydatalab.mongo.flask_mongo.db.items.update_one(
-        {"item_id": item_id, **get_default_permissions(user_only=True)},
-        {"$pull": {"files": filename}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if result.matched_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"{item_id} {filename} delete failed. Something went wrong with the db call. File not deleted.",
-                output=result.raw_result,
-            ),
-            400,
-        )
-    os.remove(path)
-
-    return jsonify({"status": "success"}), 200

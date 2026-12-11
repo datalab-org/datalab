@@ -467,6 +467,56 @@ def test_item_type_block_allow_list_is_enforced_for_new_blocks(
     assert response.status_code == 200, response.json
 
 
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+def test_create_item_ignores_blocks(client, database, batch):
+    """New items start without blocks: blocks sent when creating an item are not stored,
+    so that, e.g., Bokeh plots (which can contain JavaScript) only come from block code.
+    """
+    item_id = f"create-item-ignores-blocks-{batch}"
+    block_id = "generatedblock"
+    sample = {
+        "item_id": item_id,
+        "type": "samples",
+        "display_order": [block_id],
+        "blocks_obj": {
+            block_id: {
+                "blocktype": "comment",
+                "block_id": block_id,
+                "item_id": item_id,
+                "freeform_comment": "keep me",
+                "metadata": {"keep": "me"},
+                "bokeh_plot_data": {"doc": "from the client"},
+                "b64_encoded_image": {"file": "from the client"},
+            }
+        },
+    }
+
+    if batch:
+        response = client.post("/new-samples/", json={"new_sample_datas": [sample]})
+        assert response.status_code == 207, response.json
+    else:
+        response = client.post("/new-sample/", json=sample)
+        assert response.status_code == 201, response.json
+
+    stored_item = database.items.find_one({"item_id": item_id})
+    version = database.item_versions.find_one({"refcode": stored_item["refcode"]})
+    response = client.get(f"/get-item-data/{item_id}")
+    assert response.status_code == 200, response.json
+
+    for item in (stored_item, version["data"], response.json["item_data"]):
+        assert not item.get("blocks_obj")
+        assert not item.get("display_order")
+    assert database.blocks.count_documents({"block_id": block_id}) == 0
+
+    # Blocks can still be added afterwards in the usual way
+    response = client.post(
+        "/add-data-block/", json={"block_type": "comment", "item_id": item_id, "index": 0}
+    )
+    assert response.status_code == 200, response.json
+    response = client.get(f"/get-item-data/{item_id}")
+    assert len(response.json["item_data"]["blocks_obj"]) == 1
+
+
 def test_unknown_item_block_types_warn_and_are_ignored(monkeypatch):
     from pydatalab.apps import warn_for_unknown_block_types
     from pydatalab.config import CONFIG, ItemTypeAllowListEntry
@@ -1172,3 +1222,92 @@ def test_large_fake_xrd_data_block_serialization(
     assert response.json["new_block_data"]["bokeh_plot_data"]
 
     gc.collect()
+
+
+INVALID_BLOCK_IDS = [
+    "probe' + (window[\"__datalab_blockid_probe\"]=1337) + '",
+    "probe</script>",
+    "$where",
+    "blocks.evil",
+    "a" * 65,
+]
+
+
+@pytest.mark.parametrize("bad_block_id", INVALID_BLOCK_IDS)
+def test_invalid_block_ids_rejected(admin_client, default_sample_dict, database, bad_block_id):
+    """Block IDs that are not in the expected format must be rejected by every route that
+    accepts them from the client, so that they can never be persisted and later
+    interpolated into generated JavaScript or MongoDB field paths."""
+
+    sample_id = f"test_sample_invalid_block_ids_{INVALID_BLOCK_IDS.index(bad_block_id)}"
+    sample_data = default_sample_dict.copy()
+    sample_data["item_id"] = sample_id
+    response = admin_client.post("/new-sample/", json=sample_data)
+    assert response.status_code == 201
+
+    response = admin_client.post(
+        "/add-data-block/", json={"block_type": "xrd", "item_id": sample_id, "index": 0}
+    )
+    assert response.status_code == 200
+    good_block = response.json["new_block_obj"]
+    good_block_id = good_block["block_id"]
+
+    response = admin_client.get(f"/get-item-data/{sample_id}")
+    assert response.status_code == 200
+    item_data = response.json["item_data"]
+
+    # 1. /save-item/ with a malicious `blocks_obj` key and matching inner `block_id`
+    bad_block = {**good_block, "block_id": bad_block_id}
+    data = {
+        **item_data,
+        "blocks_obj": {**item_data["blocks_obj"], bad_block_id: bad_block},
+        "display_order": [good_block_id],
+    }
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 2. /save-item/ with a valid key but a malicious inner `block_id`
+    data = {
+        **item_data,
+        "blocks_obj": {good_block_id: {**good_block, "block_id": bad_block_id}},
+        "display_order": [good_block_id],
+    }
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 3. /save-item/ with a malicious entry in `display_order`
+    data = {**item_data, "display_order": [good_block_id, bad_block_id]}
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 4. /update-block/
+    response = admin_client.post("/update-block/", json={"block_data": bad_block})
+    assert response.status_code == 400, response.json
+
+    # 5. /delete-block/
+    response = admin_client.post(
+        "/delete-block/", json={"item_id": sample_id, "block_id": bad_block_id}
+    )
+    assert response.status_code == 400, response.json
+
+    # Nothing malicious was persisted, and the original block is intact
+    raw_item = database.items.find_one({"item_id": sample_id})
+    assert list(raw_item["blocks_obj"].keys()) == [good_block_id]
+    assert raw_item["display_order"] == [good_block_id]
+    assert database.blocks.count_documents({"block_id": bad_block_id}) == 0
+
+    response = admin_client.post("/delete-sample/", json={"item_id": sample_id})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("bad_block_id", INVALID_BLOCK_IDS)
+def test_invalid_block_ids_rejected_on_item_creation(
+    admin_client, default_sample_dict, bad_block_id
+):
+    sample_data = default_sample_dict.copy()
+    sample_data["item_id"] = (
+        f"test_sample_invalid_block_ids_creation_{INVALID_BLOCK_IDS.index(bad_block_id)}"
+    )
+    sample_data["blocks_obj"] = {bad_block_id: {"block_id": bad_block_id, "blocktype": "comment"}}
+    response = admin_client.post("/new-sample/", json=sample_data)
+    assert response.status_code == 400, response.json
