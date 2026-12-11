@@ -22,6 +22,7 @@
 import { markRaw } from "vue";
 
 import Navbar from "@/components/Navbar.vue";
+import { WEBSITE_TITLE } from "@/resources.js";
 import { launchTool } from "@/server_fetch_utils.js";
 import { loadToolCatalog } from "@/tool_catalog.js";
 import {
@@ -84,8 +85,7 @@ export default {
           return;
         }
         this.toolComponent = markRaw(component);
-        const websiteTitle = process.env.VUE_APP_WEBSITE_TITLE || "datalab";
-        document.title = `${websiteTitle} - ${tool.name}`;
+        document.title = `${WEBSITE_TITLE} - ${tool.name}`;
       } catch (error) {
         if (sequence === this.loadSequence) {
           this.loadError = error instanceof Error ? error.message : String(error);
