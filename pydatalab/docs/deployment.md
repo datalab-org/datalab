@@ -109,7 +109,7 @@ The process may look something like the following:
       args:
         - WEB_CONCURRENCY=16  # increase number of web workers to 16
     env_file:
-      - path: ./datalab/pydatalab/.env
+      - path: ./datalab-api.env  # outside the ./datalab build context
         required: false
     depends_on:
       - database
@@ -129,6 +129,11 @@ The API `.env` file is supplied when the container starts and is deliberately ex
 Docker image. Custom Compose files based on an older version must add an `env_file` entry (or
 equivalent explicit environment values) instead of relying on configuration baked into the image.
 When using `docker run` directly, pass the same values with `--env-file` or `-e`.
+
+!!! warning "Keep private files out of Docker builds"
+    Keep secrets, private keys, backups, and confidential data out of `pydatalab/`, `webapp/`,
+    and `pydatalab/plugins/`. Plugin code can stay in `pydatalab/plugins/`.
+    Store private files outside the checkout and pass settings to the container at startup.
 
 After this process is complete, the containers can be built and launched with
 the familiar commands, with one extra argument pointing to the new
