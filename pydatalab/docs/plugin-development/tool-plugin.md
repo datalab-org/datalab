@@ -126,6 +126,11 @@ The canonical endpoints are `GET /v0.1/info/tools`,
 `POST /v0.1/tools/<tool-id>/launch`, and provider routes below
 `/v0.1/tools/plugins/<tool-id>/...`.
 
+The core launch route accepts request bodies up to 64 KiB. Service launch
+authorization and selection-code exchange accept up to 4 KiB each. Larger
+bodies return HTTP 413. A smaller server-wide limit still applies, and the
+tool-specific limits do not change the limits on file uploads.
+
 ## Add a selected-items action
 
 Either UI type can contribute an action to item tables:

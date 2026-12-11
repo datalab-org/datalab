@@ -8,8 +8,10 @@ from urllib.parse import urlencode
 from flask import Blueprint, current_app, jsonify, make_response, request
 from flask_login import current_user
 from pydantic import ValidationError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from pydatalab.config import CONFIG
+from pydatalab.errors import handle_http_exception
 from pydatalab.logger import LOGGER
 from pydatalab.login import is_browser_session_user, is_tool_access_token_user
 from pydatalab.models.people import AccountStatus
@@ -154,6 +156,23 @@ def _registry() -> ToolRegistry:
     return current_app.extensions[TOOL_REGISTRY_EXTENSION]
 
 
+def _limit_request_body(max_bytes: int) -> None:
+    """Set a route's body limit without relaxing the server-wide limit."""
+    current_limit = request.max_content_length
+    limit = max_bytes if current_limit is None else min(current_limit, max_bytes)
+    if request.content_length is None:
+        # A terminated stream can stop at the Flask limit. Read one extra byte to detect overflow.
+        request.max_content_length = limit + 1
+        if len(request.get_data()) > limit:
+            raise RequestEntityTooLarge
+    request.max_content_length = limit
+
+
+@TOOLS.errorhandler(RequestEntityTooLarge)
+def _tool_request_too_large(_exc: RequestEntityTooLarge):
+    return handle_http_exception(RequestEntityTooLarge("Tool request body is too large."))
+
+
 def _launch_selection(provider: ToolProvider) -> ItemSelection | None:
     payload = request.get_json(silent=True)
     if payload is None:
@@ -241,6 +260,8 @@ def launch_tool(tool_id: str):
     if provider is None:
         return jsonify({"status": "error", "message": "Tool not found or unavailable"}), 404
 
+    # 100 standard refcodes fit in about 4.2 KiB of JSON. Leave room for custom IDs.
+    _limit_request_body(64 * 1024)
     try:
         selection = _launch_selection(provider)
     except ValueError as exc:
@@ -294,12 +315,18 @@ def authorize_service_launch(tool_id: str):
     if _registry().available_provider(tool_id, context) is None:
         return _invalid_service_launch_response(404)
 
-    if set(request.form) != set(_SERVICE_LAUNCH_FIELDS) or any(
-        len(request.form.getlist(field)) != 1 for field in _SERVICE_LAUNCH_FIELDS
+    # The form carries only a short launch code, PKCE challenge, and challenge method.
+    try:
+        _limit_request_body(4 * 1024)
+        form = request.form
+    except RequestEntityTooLarge:
+        return _invalid_service_launch_response(413)
+    if set(form) != set(_SERVICE_LAUNCH_FIELDS) or any(
+        len(form.getlist(field)) != 1 for field in _SERVICE_LAUNCH_FIELDS
     ):
         return _invalid_service_launch_response()
     launch_code, code_challenge, code_challenge_method = (
-        request.form[field] for field in _SERVICE_LAUNCH_FIELDS
+        form[field] for field in _SERVICE_LAUNCH_FIELDS
     )
     if any(len(value) > 128 for value in (launch_code, code_challenge, code_challenge_method)):
         return _invalid_service_launch_response()
@@ -329,9 +356,11 @@ def exchange_tool_selection(tool_id: str):
     if not current_user.is_authenticated or not is_tool_access_token_user(current_user):
         return jsonify({"status": "error", "message": "A tool access token is required"}), 403
 
-    payload = request.get_json(silent=True) or {}
-    code = payload.get("code")
-    if not isinstance(code, str) or not code:
+    # The JSON body carries only one short selection code.
+    _limit_request_body(4 * 1024)
+    payload = request.get_json(silent=True)
+    code = payload.get("code") if isinstance(payload, dict) else None
+    if not isinstance(code, str) or not 1 <= len(code) <= 128:
         return jsonify({"status": "error", "message": "A selection code is required"}), 400
 
     tool_access_token = request.headers.get("DATALAB-API-KEY", "")
