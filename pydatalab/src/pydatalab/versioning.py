@@ -83,6 +83,23 @@ a change of ownership is recorded in an item's history like any other edit.
 """
 
 
+def item_versions_query(item: dict) -> dict:
+    """Return a query for the versions that belong to the given stored item.
+
+    Versions are retained when their item is deleted, so a matching `refcode` alone does not
+    prove that a version belongs to this item: the immutable database ID recorded in the
+    snapshot must match too. Any snapshots that did not record one are matched by `refcode`.
+
+    Args:
+        item: The stored item, with at least its `_id` and `refcode`
+
+    Returns:
+        A MongoDB query for the `item_versions` collection
+
+    """
+    return {"refcode": item["refcode"], "data._id": {"$in": [item["_id"], None]}}
+
+
 def get_next_version_number(refcode: str) -> int:
     """Atomically get and increment the version counter for an item.
 
@@ -211,7 +228,7 @@ def save_version_snapshot(
     # Skip creating a new version if content is identical to the last snapshot.
     # Excludes fields that change mechanically on every save and don't reflect real edits.
     last_version = flask_mongo.db.item_versions.find_one(
-        {"refcode": refcode}, sort=[("version", -1)]
+        item_versions_query(item), sort=[("version", -1)]
     )
     if last_version:
         current_data = {k: v for k, v in item.items() if k not in MECHANICAL_FIELDS}
