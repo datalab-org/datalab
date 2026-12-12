@@ -239,3 +239,41 @@ def test_restore_version_keeps_current_item_id(client, database):
     response = client.post(f"/items/{refcode}/restore-version/", json={"version_id": version_id})
     assert response.status_code == 200, response.json
     assert database.items.find_one({"refcode": refcode})["item_id"] == "mutid-version-renamed"
+
+
+@pytest.mark.parametrize("snapshot_has_refcode", [True, False])
+@pytest.mark.parametrize(
+    "model, field", [(Sample, "synthesis_constituents"), (Cell, "positive_electrode")]
+)
+def test_restore_version_keeps_constituent_references(
+    client, database, model, field, snapshot_has_refcode
+):
+    """Restoring a version must keep the references to its constituents, and look up
+    any refcodes missing from older snapshots, so that the restored relationships
+    survive the constituent being renamed afterwards.
+    """
+    prefix = f"mutid-restore-{model.__name__.lower()}-{snapshot_has_refcode}".lower()
+    constituent_id, holder_id = f"{prefix}-a", f"{prefix}-holder"
+
+    _create(client, StartingMaterial(item_id=constituent_id))
+    _create(client, model(item_id=holder_id, **{field: [_constituent(constituent_id)]}))
+    constituent_refcode = database.items.find_one({"item_id": constituent_id})["refcode"]
+    refcode = database.items.find_one({"item_id": holder_id})["refcode"]
+    version_id = client.get(f"/items/{refcode}/versions/").json["versions"][-1]["_id"]
+
+    if not snapshot_has_refcode:
+        result = database.item_versions.update_one(
+            {"refcode": refcode}, {"$unset": {f"data.{field}.0.item.refcode": ""}}
+        )
+        assert result.modified_count == 1
+
+    response = client.post(f"/items/{refcode}/restore-version/", json={"version_id": version_id})
+    assert response.status_code == 200, response.json
+
+    stored = database.items.find_one({"refcode": refcode})
+    assert stored[field][0]["item"]["item_id"] == constituent_id
+    assert stored[field][0]["item"]["refcode"] == constituent_refcode
+    assert [r["refcode"] for r in stored["relationships"]] == [constituent_refcode]
+
+    _rename(database, constituent_id, f"{constituent_id}-renamed")
+    assert _graph_edges(client, holder_id) == {(f"{constituent_id}-renamed", holder_id)}

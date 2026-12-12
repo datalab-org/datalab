@@ -1609,6 +1609,10 @@ def restore_version(refcode):
     restored_data["version"] = next_version_number
     restored_data["last_modified"] = datetime.datetime.now(tz=datetime.timezone.utc)
 
+    # Older snapshots may lack the refcodes of their constituents, and the `item_id`s they
+    # hold may be out of date
+    restored_data = entry_reference_lookup(restored_data)
+
     # Validate restored data against the item model
     item_type = current_item["type"]
     if item_type not in ITEM_MODELS:
