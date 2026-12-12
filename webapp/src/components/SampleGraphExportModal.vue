@@ -159,7 +159,7 @@
 
 <script>
 import Modal from "@/components/Modal";
-import ItemGraph from "@/components/ItemGraph";
+import { ItemGraph } from "@/utils/itemGraph.js";
 import ExportProgressModal from "@/components/ExportProgressModal";
 
 import { startItemExport, createNewCollection, getItemGraph } from "@/server_fetch_utils";
@@ -224,8 +224,17 @@ export default {
         const previouslySelected = new Set(this.selectedSampleIds);
         const wasSelectAll = this.selectAll;
 
+        // The graph also contains a node per data block (keyed by block ID); blocks are
+        // exported with their items, and the server refuses IDs that are not items
         this.relatedSamples = graphData.nodes
-          .filter((node) => node && node.data && node.data.id && node.data.id !== this.itemId)
+          .filter(
+            (node) =>
+              node &&
+              node.data &&
+              node.data.id &&
+              node.data.id !== this.itemId &&
+              node.data.type !== "blocks",
+          )
           .map((node) => ({
             id: node.data.id,
             name: node.data.name || node.data.label || node.data.id,
@@ -319,9 +328,10 @@ export default {
       } catch (error) {
         console.error("Export failed:", error);
         this.isExporting = false;
+        // The server's message comes as a plain string rather than an Error
         DialogService.error({
           title: "Export Failed",
-          message: error.message || "Failed to start the export. Please try again.",
+          message: error?.message || error || "Failed to start the export. Please try again.",
         });
       }
     },

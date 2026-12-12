@@ -1,4 +1,27 @@
-from pydatalab.blocks.base import DataBlock, generate_js_callback_single_float_parameter
+import pytest
+
+from pydatalab.blocks.base import (
+    DataBlock,
+    generate_js_callback_single_float_parameter,
+    generate_random_id,
+    js_string_literal,
+)
+from pydatalab.models.blocks import DataBlockResponse
+from pydatalab.models.utils import is_valid_block_id
+
+MALICIOUS_BLOCK_IDS = [
+    "probe' + (window[\"__datalab_blockid_probe\"]=1337) + '",
+    'probe" + alert(1) + "',
+    "probe\\",
+    "probe</script><script>alert(1)</script>",
+    "probe\nalert(1)",
+    "probe\u2028alert(1)",
+    "$where",
+    "blocks.evil",
+    "",
+    "a" * 65,
+    "probé",
+]
 
 
 def test_base_block():
@@ -92,3 +115,62 @@ def test_heavy_and_server_authoritative_keys_ignored_from_web():
         block_type.from_web(copy.deepcopy(web_data), stored_data=None).to_db()
         == block_type.from_web(copy.deepcopy(stripped), stored_data=None).to_db()
     )
+
+
+def test_generated_block_ids_are_valid():
+    for _ in range(100):
+        assert is_valid_block_id(generate_random_id())
+
+
+@pytest.mark.parametrize("block_id", MALICIOUS_BLOCK_IDS)
+def test_js_callback_rejects_malicious_block_ids(block_id):
+    """Block IDs that could break out of the generated JS (or MongoDB field paths)
+    must be rejected before any code is generated."""
+    assert not is_valid_block_id(block_id)
+    with pytest.raises(ValueError):
+        generate_js_callback_single_float_parameter("set_wavelength", "wavelength", block_id)
+
+
+@pytest.mark.parametrize(
+    "event_name, parameter",
+    [("set_x'", "x"), ("set_x", "x: alert(1), y"), ("", "x"), ("set_x", "1x")],
+)
+def test_js_callback_rejects_non_identifier_names(event_name, parameter):
+    with pytest.raises(ValueError):
+        generate_js_callback_single_float_parameter(event_name, parameter, "test")
+
+
+@pytest.mark.parametrize("value", MALICIOUS_BLOCK_IDS + ["abc", "a b_c-1"])
+def test_js_string_literal_cannot_break_out(value):
+    """The encoded literal must be a single quoted string containing no characters
+    that could terminate it, escape from it, or close a `<script>` element."""
+    encoded = js_string_literal(value)
+    assert encoded.startswith("'") and encoded.endswith("'")
+    body = encoded[1:-1]
+    for char in "'\"<>&\n\r\u2028\u2029`$":
+        assert char not in body
+    # Only `\\u` escapes are emitted, so every backslash must start one
+    assert body.count("\\") == body.count("\\u")
+
+
+def test_js_string_literal_leaves_safe_ids_unchanged():
+    assert js_string_literal("abc123") == "'abc123'"
+    assert js_string_literal("block-1_a") == "'block-1_a'"
+
+
+@pytest.mark.parametrize("block_id", MALICIOUS_BLOCK_IDS)
+def test_block_from_web_rejects_malicious_block_ids(block_id):
+    from pydatalab.apps import BLOCK_TYPES
+
+    with pytest.raises(ValueError):
+        BLOCK_TYPES["xrd"].from_web(
+            {"block_id": block_id, "blocktype": "xrd", "item_id": "test-item"}
+        )
+
+
+@pytest.mark.parametrize("block_id", MALICIOUS_BLOCK_IDS)
+def test_block_model_rejects_malicious_block_ids(block_id):
+    import pydantic
+
+    with pytest.raises(pydantic.ValidationError):
+        DataBlockResponse(block_id=block_id, blocktype="comment")

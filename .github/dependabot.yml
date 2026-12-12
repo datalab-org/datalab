@@ -61,6 +61,9 @@ updates:
   labels:
   - dependency_updates
   - javascript
+  # The limit counts every open npm version-update PR (not security updates); at the
+  # default of 5, stale PRs can stop the grouped PRs (e.g., js-development) being opened.
+  open-pull-requests-limit: 10
   groups:
     js-production:
       applies-to: version-updates
@@ -77,13 +80,19 @@ updates:
       update-types:
         - minor
         - patch
+    # Major bumps (e.g., bootstrap, primevue, fontawesome) are deliberate migrations done by
+    # hand; collect them into a single PR that flags what is available, rather than one each
+    js-major:
+      applies-to: version-updates
+      patterns: ["*"]
+      update-types:
+        - major
   ignore:
     # BokehJS version has to stay in sync with bokeh; don't bump either to 3 (until we can bump both)
     - dependency-name: "@bokeh/bokehjs"
       versions: [ ">=3" ]
     # ESLint tooling is pinned to the legacy (eslintrc) setup; never bump it automatically
     - dependency-name: "eslint*"
-    - dependency-name: "@babel/eslint-parser"
     - dependency-name: "@vue/eslint-config-*"
 - package-ecosystem: docker
   directories:

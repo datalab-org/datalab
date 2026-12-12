@@ -27,6 +27,13 @@ rather we didn't, and publish a GitHub Security Advisory when a fix is released,
 Severity is assessed using a risk-based approach that considers how easy the vulnerability is to exploit, what data or systems are affected, how exposed the deployment is, and whether the vulnerability is already being exploited.
 Critical vulnerabilities, or those known to be actively exploited, may require emergency mitigations, faster operator notification, and emergency releases.
 If we conclude a report is not a vulnerability, we will explain why.
+See [Trust boundaries and severity](#trust-boundaries-and-severity) for how we rate reports and what we consider out of scope.
+
+### Rewards
+
+We do not run a formal bug bounty programme.
+At our discretion, we may offer a reward for reports of significant, previously unknown vulnerabilities that cross one of the trust boundaries described below.
+Rewards are decided case by case, are not guaranteed, and are not offered for reports that are out of scope, duplicate a known issue, or were found by testing instances you do not operate.
 
 *datalab* is maintained by a small academic-focused team (with commercial support
 through [datalab industries ltd.](https://datalab.industries)), not a dedicated security
@@ -73,7 +80,35 @@ Security fixes are typically issued for the **latest released minor version** on
   There is no sandbox, and adding one is [non-trivial](#planned-work). Operators should use an approved list of plugins, keep plugin versions fixed, verify their source and maintainers, and track plugin changes and inventory.
 - **Malicious authenticated users.** Users are treated as semi-trusted colleagues, but deployments should still account for risks such as stolen credentials, compromised endpoints, malicious insiders, and maliciously crafted files.
   Permissions constrain which data they reach, but a user who is authenticated and actively hostile has a large surface to work with, notably file uploads, which are parsed by a wide range of third-party scientific libraries which may be vulnerable to exploitation.
+  In particular, an authenticated user can degrade the availability of a deployment (for example, by uploading very large or deliberately expensive-to-parse files); see [below](#trust-boundaries-and-severity) for how this is treated.
+- **Social engineering.** *datalab* cannot prevent a user from being persuaded to share their credentials, API keys or data, or an administrator from being persuaded to activate an account or grant elevated permissions.
 - **Infrastructure compromise.** Host, container runtime, database, and network security are the operator's responsibility.
+
+### Trust boundaries and severity
+
+Authenticated users are trusted not to deliberately disrupt the deployment, but they are **not** trusted with each other's data or with the server itself.
+The permission model is a security boundary even between colleagues on the same instance: accounts can be phished, API keys leaked, and endpoints compromised, so "the attacker must be logged in" reduces the severity of a vulnerability but does not remove it.
+
+We use the following as a starting point when triaging reports, adjusting for exploitability, the data affected, and whether default configuration is vulnerable:
+
+| Attacker position | Examples | Typical severity |
+| --- | --- | --- |
+| **Unauthenticated**, with network access to the deployment | Account takeover, authentication bypass, reading or modifying any item without logging in | Critical or high |
+| **Authenticated user crossing the permission model**, or reaching the server or another user's session | Reading or editing items they have no access to; acting as another user (e.g., via stored XSS or forged credentials); escalating to admin; reading server files or secrets; executing code on the server | High |
+| **Requires a specific victim to act, or the attacker to anticipate them** | Pre-registering an account with an identity a known future user will use; tricking a user into a crafted link or upload where the deployment's registration and activation controls are in use | Medium or low, depending on configuration |
+| **Authenticated user affecting availability only** | Decompression bombs, very large uploads, slow parsers, expensive queries | Low; mitigated primarily by operator resource limits (see [Operator responsibilities](#operator-responsibilities)) |
+
+The following are generally **out of scope**:
+
+- Actions by instance administrators, or anything that requires admin access to begin with.
+- Behaviour of installed plugins, or vulnerabilities that require a malicious plugin to be installed.
+- Social engineering of users, administrators or maintainers.
+- Issues that only affect the attacker's own account or data (e.g., self-XSS).
+- Missing security headers, banner/version disclosure, or similar best-practice findings without a demonstrated exploit.
+- Denial of service through volume of traffic, rather than a specific flaw.
+- Anything found by testing deployments you do not operate, including the public demo.
+
+Reports in these categories are still welcome where they point at a cheap improvement, but they will not normally receive an advisory or a reward.
 
 ## What the project does upstream
 
@@ -99,6 +134,7 @@ Practices in place in this repository today:
 - The Flask `SECRET_KEY` is checked for sufficient entropy at startup; the server refuses to run with a weak or absent key unless an explicit insecure-override environment variable is set.
 - Cross-origin access is split by credential type: the public API is readable from any origin using an explicit `DATALAB-API-KEY` header, while cookie-authenticated sessions are restricted to configured first-party origins.
 - Uploaded filenames are sanitised before being written to disk.
+- Uploaded files are served with `X-Content-Type-Options: nosniff` and, other than PDFs, `Content-Security-Policy: sandbox`, so that scripts in them cannot run with the session of the user who opens them. Reverse proxies must not remove or replace these headers.
 - User-supplied SVG and Markdown are sanitised with DOMPurify before rendering.
 
 **Release integrity**
@@ -110,6 +146,12 @@ Practices in place in this repository today:
 *datalab* is self-hostable, and a correctly written application on a badly configured host is not secure.
 The following are the deploying institution's responsibility:
 
+- **Limiting who can become a user.** Because authenticated users have a much larger attack surface than anonymous visitors, the most effective control available to operators is restricting who can authenticate at all.
+  In increasing order of strength:
+    1. Restrict registration with [`GITHUB_ORG_ALLOW_LIST`][pydatalab.config.ServerConfig.GITHUB_ORG_ALLOW_LIST] and/or [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST], leave [`AUTO_ACTIVATE_ACCOUNTS`][pydatalab.config.ServerConfig.AUTO_ACTIVATE_ACCOUNTS] disabled so that an admin activates each account, and use [`LOGIN_ONLY_AUTH_METHODS`][pydatalab.config.ServerConfig.LOGIN_ONLY_AUTH_METHODS] to stop weaker methods (such as email) being used to register.
+    2. Prefer an institutional identity provider with MFA enforced, particularly for admins.
+    3. For deployments holding commercially sensitive or otherwise high-value data, consider placing the deployment behind a VPN or an IP allowlist at the reverse proxy, so that it is not reachable from the public internet at all.
+- **Resource limits.** Set [`MAX_CONTENT_LENGTH`][pydatalab.config.ServerConfig.MAX_CONTENT_LENGTH] and the reverse proxy's request size limit appropriately, and apply memory, CPU and disk limits to the API container, so that a single upload or parse cannot exhaust the host.
 - **Transport security.** Terminate TLS at a reverse proxy and set `BEHIND_REVERSE_PROXY`.
   Never expose the API directly over plain HTTP.
 - **Database access.** MongoDB should be reachable only from the API container.
@@ -121,9 +163,12 @@ Note the limits of this: it protects against a stolen disk or a leaked snapshot,
 - **Backups.** Configure and, importantly, **periodically test restoring** them, ideally following the 3-2-1 rule.
 *datalab* provides a native way of creating scheduled snapshots, though this should likely be complemented with an incremental backup process (e.g., borg).
 Personal data removed by deleting an account will persist in backups until they expire, so retention periods should be set deliberately and reflected in the deployment's privacy notice.
-- **Remote filesystems.** Scope any configured remote filesystem to the narrowest possible directory, using a dedicated account with read-only access.
+- **Remote filesystems.** Configuring [`REMOTE_FILESYSTEMS`][pydatalab.config.ServerConfig.REMOTE_FILESYSTEMS] makes the server's own access to those filesystems (including any SSH key and account it uses) available, indirectly, to every active user.
+  We recommend enabling it only on deployments that are not reachable from the public internet and whose users are all trusted with that access.
+  Where it is used, scope each filesystem to the narrowest possible directory, using a dedicated account with read-only access and an SSH key that grants nothing else.
+  This feature is likely to be completely reworked or removed in a future release.
 - **Plugins.** Review and pin them; treat additions as deployment changes.
-- **Updates.** Track releases and subscribe to this repository's security advisories.
+- **Updates.** Track releases and subscribe to this repository's security advisories. Draft advisories will be disseminated early in the #deployment channel on the datalab-org Slack (see README for invite link) before being published on GitHub.
 
 There are a series of Ansible roles made available by datalab industries ltd. in [`datalab-ansible-terraform`](https://github.com/datalab-industries/datalab-ansible-terraform) that cover several of these cases automatically.
 For example, certificate provisioning, backup scheduling and retention, monitoring and log ingestion are handled by the playbooks.

@@ -16,6 +16,14 @@ administration"](deployment.md).
 These can be provided as either:
     - environment variables with the appropriate `FLASK_` or `PYDATALAB_` prefix (for options that are also in the config model from option 1.)
     - an `.env` file in the directory from which `pydatalab` is launched (NB: here, the `FLASK_` prefix is not required, but any options present in the pydatalab config must still have the `PYDATALAB_` prefix).
+    - In production Docker Compose, `pydatalab/.env` is loaded when the API container starts
+      and is excluded from the image.
+      Its values therefore arrive as process environment variables rather than as a `.env` file, so
+      only the `FLASK_`- and `PYDATALAB_`-prefixed options, plus the documented unprefixed secrets
+      (`MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`, the `*_OAUTH_CLIENT_ID`/`*_OAUTH_CLIENT_SECRET`
+      pairs, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`), are picked up by the server.
+      Any other Flask setting must be given with the `FLASK_` prefix (e.g., `FLASK_SOME_SETTING`).
+      Plugins that read their settings from the environment (`os.environ`) receive every value in the file.
 3. Web app configuration, such as the URL of the relevant *datalab* API and branding (logo URLs, external homepage links).
     - These are typically provided as a `.env` file in the directory from which the webapp is built/served.
     - In the production Docker image they are instead read from the container's environment each time it starts, so changing them only requires recreating the container, not rebuilding the image. They are written to a `config.js` that is served publicly, so must never contain secrets.
@@ -135,15 +143,22 @@ The domain and organisation allow lists described below only apply to new regist
 ### Email magic links
 
 To support sign-in via email magic-links, you must currently provide additional configuration for authorized SMTP server.
-The SMTP server must be configured via the settings [`EMAIL_AUTH_SMTP_SETTINGS`][pydatalab.config.ServerConfig.EMAIL_AUTH_SMTP_SETTINGS], with expected values `MAIL_SERVER`, `MAIL_USER`, `MAIL_DEFAULT_SENDER`, `MAIL_PORT` and `MAIL_USE_TLS`, following the environment variables described in the [Flask-Mail documentation](https://flask-mail.readthedocs.io/en/latest/#configuring-flask-mail).
+The SMTP server must be configured via the settings [`EMAIL_AUTH_SMTP_SETTINGS`][pydatalab.config.ServerConfig.EMAIL_AUTH_SMTP_SETTINGS], with expected values `MAIL_SERVER`, `MAIL_USERNAME`, `MAIL_DEFAULT_SENDER`, `MAIL_PORT` and `MAIL_USE_TLS`, following the environment variables described in the [Flask-Mail documentation](https://flask-mail.readthedocs.io/en/latest/#configuring-flask-mail).
 The `MAIL_PASSWORD` setting should then be provided via a `.env` file.
+If your SMTP server does not require authentication (e.g., a local relay), leave `MAIL_USERNAME` empty and set `MAIL_PASSWORD` to any placeholder value (e.g., `MAIL_PASSWORD=defunct`): *datalab* requires `MAIL_PASSWORD` to be set before enabling email, but Flask-Mail only attempts to log in when both a username and password are provided.
 
 Third-party options with a free tier include [resend](https://resend.com/), which can be configured to use an appropriate API key, after verifying ownership of the `MAIL_DEFAULT_SENDER` address via DNS (see [resend](https://resend.com/docs/dashboard/domains/introduction) for an example configuration).
+
+Magic links also require [`APP_URL`][pydatalab.config.ServerConfig.APP_URL] to be set to the address of the web app: every emailed link points there, and no magic links will be sent if it is unset.
+Requests from a web app at a different address are still served (with a link to `APP_URL`), but are logged as a warning, as they may indicate a misconfigured `APP_URL` or an attempt to redirect login tokens elsewhere.
 
 The email addresses that are allowed to sign up can be restricted by domain/subdomain using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
 This hides email authentication from the advertised authentication mechanisms and rejects direct requests to generate or consume magic links.
+
+When a user adds a contact email to their profile, a verification link is sent to that address, which should be opened while signed in to the same account.
+Once verified, the address can also be used to sign in to that account with a magic link.
 
 ### OAuth2
 
@@ -200,6 +215,18 @@ These credentials can then be provided via the `ORCID_OAUTH_CLIENT_ID` and `ORCI
 
 ## Remote filesystems
 
+!!! danger "Read the security policy before enabling remote filesystems"
+    Remote filesystems give every active user of the deployment indirect use of the *datalab* server's own access to other machines: its mounted volumes, and any SSH key and account it uses to reach instrument computers or file servers.
+    How safe this is depends heavily on the rest of the deployment (who can register and activate accounts, how the server is exposed, how the remote machines and accounts are set up), and it is difficult to lock down completely in software alone.
+
+    Before enabling this feature, read the [security policy](https://github.com/datalab-org/datalab/blob/main/SECURITY.md), in particular the trust model and the operator responsibilities, and make sure that:
+
+    - only trusted users can register and be activated;
+    - each remote filesystem is scoped to the narrowest possible directory, accessed via a dedicated account with read-only access, and an SSH key that grants nothing else.
+    - the deployment is only reachable behind a VPN or an IP allowlist, not from the public internet, to enable defence in depth should an access bug arise.
+
+    If these conditions cannot be met, we recommend not configuring any remote filesystems.
+
 This package allows you to attach files from remote filesystems to samples and other entries.
 These filesystems can be configured in the config file with the [`REMOTE_FILESYSTEMS`][pydatalab.config.ServerConfig.REMOTE_FILESYSTEMS] option.
 In practice, these options should be set in a centralised deployment.
@@ -208,6 +235,15 @@ Currently, there are two mechanisms for accessing remote files:
 
 1. You can mount the filesystem locally and provide the path in your datalab config file. For example, for Cambridge Chemistry users, you will have to (connect to the ChemNet VPN and) mount the Grey Group backup servers on your local machine, then define these folders in your config.
 2. Access over SSH: alternatively, you can set up passwordless `ssh` access to a machine (e.g., using `citadel` as a proxy jump), and paths on that remote machine can be configured as separate filesystems. The filesystem metadata will be synced periodically, and any files attached in `datalab` will be downloaded and stored locally on the `pydatalab` server (with the file being kept younger than 1 hour old on each access).
+   Files are copied with `scp -s` (i.e., over the SFTP protocol), which requires OpenSSH 8.7 or later on the *datalab* server (the provided Docker images satisfy this) and the SFTP subsystem to be enabled on the remote machine.
+
+Any file inside a configured remote filesystem can be attached to an item by any active user, regardless of who created it, so do not configure a directory that holds data some users should not see.
+
+For locally-mounted filesystems, *datalab* never follows symbolic links below the configured directory (the configured directory itself may be a link): any file whose path contains a link cannot be attached or refreshed.
+This check is not possible for filesystems accessed over SSH, where symbolic links are followed, so a link inside the directory can point at any file that the SSH account can read.
+Anyone who can create links in a remote directory (e.g., users of the instrument computer) can therefore expose other files readable by that account.
+To guard against this, the SSH account should not be able to read anything outside the configured directory, e.g., a dedicated account whose filesystem permissions only grant access to that directory, or one confined to it with `ChrootDirectory` in `sshd_config`.
+Note that *datalab* also runs `tree` and `stat` on the remote machine over SSH (so the account cannot be restricted to SFTP only), and a chrooted account needs a shell and both of these programs inside the chroot.
 
 ## Customisation and branding
 
@@ -259,7 +295,7 @@ The main instance logo can also be customised via the `VUE_APP_LOGO_URL` environ
 ### Custom about page (`public/custom/components/CustomAbout.vue`)
 
 Deployments can provide a custom Vue component that will be displayed in a collapsible panel on the About page.
-Place a `CustomAbout.vue` file in `public/custom/components/` and it will automatically replace the default empty skeleton at build time (via webpack's `NormalModuleReplacementPlugin`).
+Place a `CustomAbout.vue` file in `public/custom/components/` and it will automatically replace the default empty skeleton at build time (see `webapp/vite.config.mjs`).
 
 The component can contain any valid Vue template, script and scoped styles.
 No special configuration or flags are needed — if the file exists, it will be used.

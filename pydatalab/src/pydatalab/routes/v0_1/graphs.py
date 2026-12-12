@@ -9,6 +9,42 @@ GRAPHS = Blueprint("graphs", __name__)
 HIDDEN_UNCONNECTED_TYPES = ("starting_materials", "equipment")
 """Item types that are only shown in the graph when connected to something."""
 
+_GRAPH_PROJECTION = {
+    "item_id": 1,
+    "refcode": 1,
+    "name": 1,
+    "type": 1,
+    "relationships": 1,
+    "blocks_obj": 1,
+}
+
+
+def _relationship_target_query(relationship: dict) -> dict | None:
+    """Return a query for the item that a relationship points at.
+
+    Relationships store a copy of the related item's `item_id`, which goes
+    stale if that item's ID changes, so the immutable identifiers are preferred
+    and `item_id` is only used for legacy relationships that have neither.
+
+    """
+    if relationship.get("refcode"):
+        return {"refcode": relationship["refcode"]}
+    if relationship.get("immutable_id"):
+        return {"_id": relationship["immutable_id"]}
+    if relationship.get("item_id"):
+        return {"item_id": relationship["item_id"]}
+    return None
+
+
+def _incoming_relationships_query(document: dict) -> dict:
+    """Return a query for items with a relationship pointing at `document`."""
+    alternatives: list[dict] = [{"item_id": document["item_id"], "refcode": None}]
+    if document.get("refcode"):
+        alternatives.append({"refcode": document["refcode"]})
+    if document.get("_id"):
+        alternatives.append({"immutable_id": document["_id"]})
+    return {"relationships": {"$elemMatch": {"$or": alternatives}}}
+
 
 @GRAPHS.before_request
 @active_users_or_get_only
@@ -54,13 +90,7 @@ def get_graph_cy_format(
         all_documents = list(
             flask_mongo.db.items.find(
                 {**query, **get_default_permissions(user_only=False)},
-                projection={
-                    "item_id": 1,
-                    "name": 1,
-                    "type": 1,
-                    "relationships": 1,
-                    "blocks_obj": 1,
-                },
+                projection=_GRAPH_PROJECTION,
             )
         )
         node_ids: set[str] = {document["item_id"] for document in all_documents}
@@ -71,7 +101,7 @@ def get_graph_cy_format(
                 "item_id": item_id,
                 **get_default_permissions(user_only=False),
             },
-            projection={"item_id": 1, "name": 1, "type": 1, "relationships": 1, "blocks_obj": 1},
+            projection=_GRAPH_PROJECTION,
         )
 
         if not main_item:
@@ -83,58 +113,32 @@ def get_graph_cy_format(
         node_ids = {item_id}
         all_documents = [main_item]
 
-        def add_related_items(current_item_id: str, current_depth: int):
+        def add_related_items(current_item: dict, current_depth: int):
             if current_depth > max_depth:
                 return
 
-            current_item = flask_mongo.db.items.find_one(
-                {
-                    "item_id": current_item_id,
-                    **get_default_permissions(user_only=False),
-                },
-                projection={"item_id": 1, "name": 1, "type": 1, "relationships": 1},
-            )
-
-            if not current_item:
-                return
-
             for relationship in current_item.get("relationships", []) or []:
-                if relationship.get("item_id") and relationship["item_id"] not in node_ids:
-                    node_ids.add(relationship["item_id"])
-                    related_item = flask_mongo.db.items.find_one(
-                        {
-                            "item_id": relationship["item_id"],
-                            **get_default_permissions(user_only=False),
-                        },
-                        projection={
-                            "item_id": 1,
-                            "name": 1,
-                            "type": 1,
-                            "relationships": 1,
-                            "blocks_obj": 1,
-                        },
-                    )
-                    if related_item:
-                        all_documents.append(related_item)
-                        add_related_items(relationship["item_id"], current_depth + 1)
+                if relationship.get("type") == "collections":
+                    continue
+                target_query = _relationship_target_query(relationship)
+                if target_query is None:
+                    continue
+                related_item = flask_mongo.db.items.find_one(
+                    {**target_query, **get_default_permissions(user_only=False)},
+                    projection=_GRAPH_PROJECTION,
+                )
+                if related_item and related_item["item_id"] not in node_ids:
+                    node_ids.add(related_item["item_id"])
+                    all_documents.append(related_item)
+                    add_related_items(related_item, current_depth + 1)
 
             incoming_items = list(
                 flask_mongo.db.items.find(
                     {
-                        "relationships": {
-                            "$elemMatch": {
-                                "item_id": current_item_id,
-                            }
-                        },
+                        **_incoming_relationships_query(current_item),
                         **get_default_permissions(user_only=False),
                     },
-                    projection={
-                        "item_id": 1,
-                        "name": 1,
-                        "type": 1,
-                        "relationships": 1,
-                        "blocks_obj": 1,
-                    },
+                    projection=_GRAPH_PROJECTION,
                 )
             )
 
@@ -142,9 +146,21 @@ def get_graph_cy_format(
                 if incoming_item["item_id"] not in node_ids:
                     node_ids.add(incoming_item["item_id"])
                     all_documents.append(incoming_item)
-                    add_related_items(incoming_item["item_id"], current_depth + 1)
+                    add_related_items(incoming_item, current_depth + 1)
 
-        add_related_items(item_id, 1)
+        add_related_items(main_item, 1)
+
+    # Map every identifier of the drawn items onto its current `item_id`, which
+    # is used as the node ID, so that edges can be resolved from relationships.
+    current_ids_by_refcode = {d["refcode"]: d["item_id"] for d in all_documents if d.get("refcode")}
+    current_ids_by_immutable_id = {d["_id"]: d["item_id"] for d in all_documents}
+
+    def _resolve_relationship_source(relationship: dict) -> str | None:
+        if relationship.get("refcode"):
+            return current_ids_by_refcode.get(relationship["refcode"])
+        if relationship.get("immutable_id"):
+            return current_ids_by_immutable_id.get(relationship["immutable_id"])
+        return relationship.get("item_id")
 
     nodes = []
     edges = []
@@ -221,9 +237,10 @@ def get_graph_cy_format(
                 continue
 
             target = document["item_id"]
-            source = relationship["item_id"]
-            if source not in node_ids or target not in node_ids:
+            resolved_source = _resolve_relationship_source(relationship)
+            if resolved_source is None or resolved_source not in node_ids or target not in node_ids:
                 continue
+            source = resolved_source
             edge_id = f"{source}->{target}"
             if edge_id not in drawn_elements:
                 drawn_elements.add(edge_id)

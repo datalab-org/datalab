@@ -36,6 +36,7 @@ from pydatalab.models.utils import (
     InlineSubstance,
     construct_location_hierarchy,
     generate_unique_refcode,
+    validate_block_id,
 )
 from pydatalab.models.versions import (
     CompareVersionsQuery,
@@ -611,6 +612,8 @@ def _check_incoming_block_types(
     """Validate the block types of an incoming `blocks_obj` against the stored blocks
     and the deployment's block availability settings.
 
+    - Every block ID (both the `blocks_obj` key and the block's own `block_id`, which
+      must agree) must match `BLOCK_ID_REGEX` (400 otherwise).
     - Every block must be a dict with a string `blocktype` (400 otherwise).
     - Existing blocks (those in `stored_payloads`) may not change their `blocktype` (400).
     - Existing blocks otherwise remain editable if their type becomes unavailable.
@@ -625,8 +628,16 @@ def _check_incoming_block_types(
 
     stored_payloads = stored_payloads or {}
     for block_id, block_data in blocks_obj.items():
+        try:
+            validate_block_id(block_id)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
         if not isinstance(block_data, dict) or not isinstance(block_data.get("blocktype"), str):
             raise BadRequest(f"Block {block_id!r} must be an object with a string 'blocktype'.")
+        if block_data.get("block_id", block_id) != block_id:
+            raise BadRequest(
+                f"Block ID {block_data.get('block_id')!r} does not match its key {block_id!r}."
+            )
 
         block_type = block_data["blocktype"]
         stored_block = stored_payloads.get(block_id)
@@ -689,6 +700,10 @@ def _create_sample(
 
     new_sample = sample_dict.copy()
     _check_incoming_block_types(new_sample.get("blocks_obj") or {}, type_)
+
+    # Strip several keys that we do not want to be stored here
+    for field in ("blocks_obj", "display_order", "blocks", "file_ObjectIds", "files"):
+        new_sample.pop(field, None)
 
     if type_ in INVENTORY_TYPES:
         # starting_materials and equipment are open to all in the deployment (or to the
@@ -978,7 +993,10 @@ def _process_item_permissions(
         if groups_requested:
             group_ids = list(set(current_group_ids + group_ids))
 
-    if creator_ids:
+    # Whenever creators are requested, the requester and base owner are always kept, so an empty
+    # (or ID-less) creators list cannot orphan an item and make it public. Items that already have
+    # no creators (e.g., group-managed inventory) are left as they are.
+    if creators_requested and (creator_ids or current_creator_ids):
         # Make sure a user cannot remove their own access to an item
         current_user_id = current_user.person.immutable_id
         try:
@@ -1238,6 +1256,11 @@ def get_item_data(
     # the legacy `blocks_obj` shape (the item read above was already permission-filtered).
     if doc.get("blocks_obj"):
         doc["blocks_obj"] = block_store.load_blocks_obj(doc)
+        # A block's stored copy of its parent's ID is stale if the item's ID has
+        # changed since the block was last saved; always serve the current one.
+        for block_data in doc["blocks_obj"].values():
+            if isinstance(block_data, dict):
+                block_data["item_id"] = doc["item_id"]
 
     try:
         doc = entry_reference_lookup(doc)
@@ -1268,14 +1291,17 @@ def get_item_data(
 
     # find any documents with relationships that mention this document,
     # that the user also has permission to see
+    legacy_item_id_match = {"item_id": doc.item_id, "refcode": None}
     relationships_query_results = flask_mongo.db.items.find(
         filter={
             "$and": [
                 {
                     "$or": [
-                        {"relationships.item_id": doc.item_id},
                         {"relationships.refcode": doc.refcode},
                         {"relationships.immutable_id": doc.immutable_id},
+                        # Only trust `item_id` for legacy relationships without a refcode:
+                        # a stored `item_id` may be stale, or now belong to another item.
+                        {"relationships": {"$elemMatch": legacy_item_id_match}},
                     ]
                 },
                 get_default_permissions(user_only=False),
@@ -1287,8 +1313,9 @@ def get_item_data(
             "relationships": {
                 "$elemMatch": {
                     "$or": [
-                        {"item_id": doc.item_id},
                         {"refcode": doc.refcode},
+                        {"immutable_id": doc.immutable_id},
+                        legacy_item_id_match,
                     ],
                 },
             },
@@ -1308,9 +1335,24 @@ def get_item_data(
     # loop over and aggregate all 'inner' relationships presented by this item
     inlined_relationships: dict[RelationshipType, set] = {}
     if doc.relationships is not None:
+        # The `item_id` stored in a relationship is a copy that is stale if the
+        # related item's ID has changed, so look up the current one by refcode.
+        related_refcodes = [d.refcode for d in doc.relationships if d.refcode]
+        current_item_ids: dict[str, str] = {}
+        if related_refcodes:
+            current_item_ids = {
+                related["refcode"]: related["item_id"]
+                for related in flask_mongo.db.items.find(
+                    {
+                        "refcode": {"$in": related_refcodes},
+                        **get_default_permissions(user_only=False),
+                    },
+                    projection={"refcode": 1, "item_id": 1},
+                )
+            }
         inlined_relationships = {
             relation: {
-                d.item_id or d.refcode or d.immutable_id
+                current_item_ids.get(d.refcode or "") or d.item_id or d.refcode or d.immutable_id
                 for d in doc.relationships
                 if d.relation == relation
             }
@@ -1817,6 +1859,16 @@ def save_item():
     pending_block_updates: list[tuple[ObjectId, dict]] = []
     pending_block_deletions: list[ObjectId] = []
 
+    if "display_order" in updated_data:
+        display_order = updated_data["display_order"]
+        try:
+            if not isinstance(display_order, list) or not all(
+                validate_block_id(b) for b in display_order
+            ):
+                raise BadRequest("`display_order` must be a list of valid block IDs")
+        except ValueError as exc:
+            raise BadRequest(f"`display_order` must be a list of valid block IDs: {exc}") from exc
+
     if "blocks_obj" in updated_data:
         incoming_blocks = updated_data["blocks_obj"] or {}
         # Server-authoritative fields (`metadata`, `computed`, ...) never come back
@@ -1830,6 +1882,9 @@ def save_item():
             block = BLOCK_TYPES.get(blocktype, BLOCK_TYPES["notsupported"]).from_web(
                 block_data, stored_data=stored_payloads.get(block_id)
             )
+            # Refresh the block's copy of its parent's ID, which is stale if
+            # the item's ID has changed since the block was created.
+            block.data["item_id"] = item["item_id"]
             incoming_blocks[block_id] = block.to_db()
 
             blocks_obj_value = stored_blocks_obj.get(block_id)

@@ -211,6 +211,15 @@ def _generate_export_in_background(
         _do_export(task_id, collection_id, item_id, export_type, related_item_ids)
 
 
+def _quote_ids(ids: list[str], limit: int = 5) -> str:
+    """Format IDs for an error message shown to the user, naming at most `limit` of them,
+    e.g., `"a", "b" and 3 more`."""
+    quoted = [f'"{id_}"' for id_ in ids[:limit]]
+    if len(ids) > limit:
+        return f"{', '.join(quoted)} and {len(ids) - limit} more"
+    return ", ".join(quoted)
+
+
 @EXPORT.route("/collections/<string:collection_id>/export", methods=["POST"])
 def start_collection_export(collection_id: str):
     from pydatalab.permissions import get_default_permissions
@@ -219,7 +228,15 @@ def start_collection_export(collection_id: str):
         {"collection_id": collection_id, **get_default_permissions(user_only=False)}
     )
     if not collection_with_perms:
-        return jsonify({"status": "error", "message": "Collection not found"}), 404
+        return jsonify(
+            {
+                "status": "error",
+                "message": (
+                    f"Collection {_quote_ids([collection_id])} was not found, "
+                    "or you do not have access to it."
+                ),
+            }
+        ), 404
 
     task_id = str(uuid.uuid4())
 
@@ -367,7 +384,14 @@ def start_item_export(item_id: str):
         {"item_id": item_id, **get_default_permissions(user_only=False)}
     )
     if not item_data:
-        return jsonify({"status": "error", "message": "Item not found"}), 404
+        return jsonify(
+            {
+                "status": "error",
+                "message": (
+                    f"Item {_quote_ids([item_id])} was not found, or you do not have access to it."
+                ),
+            }
+        ), 404
 
     task_id = str(uuid.uuid4())
 
@@ -386,6 +410,42 @@ def start_item_export(item_id: str):
                     "message": "related_item_ids required when include_related is true",
                 }
             ), 400
+        if not isinstance(related_item_ids, list) or not all(
+            isinstance(related_id, str) for related_id in related_item_ids
+        ):
+            return jsonify(
+                {"status": "error", "message": "related_item_ids must be a list of item IDs"}
+            ), 400
+
+        # Check that every related item is readable by the user before the job is queued.
+        # Refuse the whole export if any are missing or unreadable, naming them without
+        # saying which of the two applies, so that this cannot be used to tell whether
+        # a private item exists.
+        related_item_ids = list(dict.fromkeys(related_item_ids))
+        readable_ids = {
+            doc["item_id"]
+            for doc in flask_mongo.db.items.find(
+                {
+                    "item_id": {"$in": related_item_ids},
+                    **get_default_permissions(user_only=False),
+                },
+                projection={"item_id": 1},
+            )
+        }
+        refused_ids = [
+            related_id for related_id in related_item_ids if related_id not in readable_ids
+        ]
+        if refused_ids:
+            return jsonify(
+                {
+                    "status": "error",
+                    "message": (
+                        "Some related items were not found, or you do not have access to them: "
+                        f"{_quote_ids(refused_ids)}."
+                    ),
+                }
+            ), 404
+
         export_type = "graph"
 
     export_task = Task(

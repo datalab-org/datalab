@@ -502,6 +502,323 @@ def test_start_item_export_with_related_items(
     database.items.delete_one({"item_id": related_item["item_id"]})
 
 
+@pytest.fixture
+def related_export_items(database, user_id, another_user_id, group_id):
+    """Items owned by different users, for checking related-item exports.
+
+    `another_user_id` owns the root item, and `user_id` owns the others. One of those
+    is shared with a group that both users are in, and one is private.
+    """
+    items = {
+        "root": {"item_id": "export_root_other_user", "creator_ids": [another_user_id]},
+        "shared": {
+            "item_id": "export_related_group_shared",
+            "creator_ids": [user_id],
+            "group_ids": [group_id],
+        },
+        "private": {"item_id": "export_related_private", "creator_ids": [user_id]},
+    }
+    item_ids = [item["item_id"] for item in items.values()]
+    try:
+        # Each needs its own refcode, as refcodes have a unique index
+        database.items.insert_many(
+            [
+                {
+                    **item,
+                    "refcode": f"test:{item['item_id']}",
+                    "type": "samples",
+                    "relationships": [],
+                }
+                for item in items.values()
+            ]
+        )
+        yield {name: item["item_id"] for name, item in items.items()}
+    finally:
+        # Also clean up if inserting failed part of the way through
+        database.items.delete_many({"item_id": {"$in": item_ids}})
+
+
+def _export_related(client, root_id, related_item_ids):
+    return client.post(
+        f"/items/{root_id}/export",
+        json={"include_related": True, "related_item_ids": related_item_ids},
+    )
+
+
+def test_item_export_refuses_unreadable_related_items(
+    another_client, related_export_items, mock_scheduler, database
+):
+    root_id = related_export_items["root"]
+    tasks_before = database.tasks.count_documents({})
+
+    private_id = related_export_items["private"]
+    for related_item_ids in (
+        [related_export_items["private"]],
+        # One readable and one unreadable item is still refused as a whole
+        [related_export_items["shared"], related_export_items["private"]],
+    ):
+        response = _export_related(another_client, root_id, related_item_ids)
+        assert response.status_code == 404
+        # Only the unreadable item is named
+        assert response.json["message"] == (
+            f'Some related items were not found, or you do not have access to them: "{private_id}".'
+        )
+
+    # Nothing was queued or recorded for the refused exports
+    assert not mock_scheduler.add_job.called
+    assert database.tasks.count_documents({}) == tasks_before
+
+
+def test_item_export_names_only_the_first_few_refused_related_items(
+    another_client, related_export_items, mock_scheduler
+):
+    # The message names the first five
+    missing_ids = [f"export_related_missing_{i}" for i in range(8)]
+    response = _export_related(another_client, related_export_items["root"], missing_ids)
+
+    assert response.status_code == 404
+    message = response.json["message"]
+    named = ", ".join(f'"{id_}"' for id_ in missing_ids[:5])
+    assert message.endswith(f"{named} and 3 more.")
+    assert all(f'"{id_}"' not in message for id_ in missing_ids[5:])
+
+
+def test_item_export_unreadable_and_missing_related_items_look_the_same(
+    another_client, related_export_items, mock_scheduler
+):
+    root_id = related_export_items["root"]
+
+    private_id = related_export_items["private"]
+    missing_id = "export_related_does_not_exist"
+
+    private = _export_related(another_client, root_id, [private_id])
+    missing = _export_related(another_client, root_id, [missing_id])
+    assert private.status_code == missing.status_code == 404
+
+    # The responses differ only in the ID that was asked for
+    assert private_id in private.json["message"]
+    assert private.json["message"].replace(private_id, missing_id) == missing.json["message"]
+    assert private.json["status"] == missing.json["status"] == "error"
+    assert private.json.keys() == missing.json.keys()
+
+    # The same goes for the root item
+    private_root = _export_related(another_client, private_id, [related_export_items["shared"]])
+    missing_root = _export_related(another_client, missing_id, [related_export_items["shared"]])
+    assert private_root.status_code == missing_root.status_code == 404
+    assert private_id in private_root.json["message"]
+    assert (
+        private_root.json["message"].replace(private_id, missing_id) == missing_root.json["message"]
+    )
+    assert private_root.json.keys() == missing_root.json.keys()
+
+
+def test_item_export_allows_related_items_shared_with_a_group(
+    another_client, related_export_items, mock_scheduler, database
+):
+    root_id = related_export_items["root"]
+    shared_id = related_export_items["shared"]
+
+    # Duplicates are dropped before the export is queued
+    response = _export_related(another_client, root_id, [shared_id, shared_id])
+    assert response.status_code == 202
+
+    task_id = response.json["task_id"]
+    assert database.tasks.find_one({"task_id": task_id})["spec"]["export_type"] == "graph"
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [shared_id]
+
+    database.tasks.delete_one({"task_id": task_id})
+
+
+@pytest.mark.parametrize(
+    "related_item_ids", ["export_related_group_shared", [["nested"]], [{"$ne": None}], [1]]
+)
+def test_item_export_rejects_malformed_related_item_ids(
+    another_client, related_export_items, mock_scheduler, related_item_ids
+):
+    response = _export_related(another_client, related_export_items["root"], related_item_ids)
+    assert response.status_code == 400
+    assert not mock_scheduler.add_job.called
+
+
+@pytest.fixture
+def sample_with_shared_inventory(client, another_client, database):
+    """A sample owned by `user_id` that was made from a starting material that
+    `another_user_id` added to the shared (ungrouped) inventory."""
+    from pydatalab.models import Sample, StartingMaterial
+
+    material_id = "export_shared_inventory_material"
+    sample_id = "export_sample_from_inventory"
+
+    try:
+        material = StartingMaterial(item_id=material_id)
+        response = another_client.post(
+            "/new-sample/", json={"new_sample_data": json.loads(material.model_dump_json())}
+        )
+        assert response.status_code == 201, response.json
+
+        sample = Sample(
+            item_id=sample_id,
+            synthesis_constituents=[
+                {"item": {"item_id": material_id, "type": "starting_materials"}, "quantity": None}
+            ],
+        )
+        response = client.post(
+            "/new-sample/", json={"new_sample_data": json.loads(sample.model_dump_json())}
+        )
+        assert response.status_code == 201, response.json
+
+        yield {"sample": sample_id, "material": material_id}
+    finally:
+        database.items.delete_many({"item_id": {"$in": [material_id, sample_id]}})
+
+
+def _related_ids_as_selected_in_export_modal(client, item_id):
+    """Mimic `SampleGraphExportModal.vue`, which offers every item node of the item graph
+    except the root item as a related item, and selects them all by default.
+
+    The graph also has a node for each data block, keyed by its block ID, which the modal
+    must leave out (see `test_item_export_refuses_block_ids_as_related_items`).
+    """
+    graph = client.get(f"/item-graph/{item_id}")
+    assert graph.status_code == 200
+    return [
+        node["data"]["id"]
+        for node in graph.json["nodes"]
+        if node["data"]["id"] != item_id and node["data"]["type"] != "blocks"
+    ]
+
+
+def test_item_export_allows_shared_inventory_related_item(
+    client, sample_with_shared_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    # The starting material belongs to another user, but is readable by everyone
+    assert client.get(f"/get-item-data/{material_id}").status_code == 200
+
+    response = _export_related(client, sample_id, [material_id])
+    assert response.status_code == 202, response.json
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [material_id]
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_with_related_items_selected_from_graph(
+    client, sample_with_shared_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+@pytest.fixture
+def sample_with_grouped_inventory(another_client, sample_with_shared_inventory, group_id):
+    """As `sample_with_shared_inventory`, but with the starting material restricted to a
+    group that both users are in."""
+    material_id = sample_with_shared_inventory["material"]
+    refcode = another_client.get(f"/get-item-data/{material_id}").json["item_data"]["refcode"]
+    response = another_client.patch(
+        f"/items/{refcode}/permissions", json={"groups": [{"immutable_id": str(group_id)}]}
+    )
+    assert response.status_code == 200, response.json
+    return sample_with_shared_inventory
+
+
+def test_item_export_allows_grouped_inventory_related_item(
+    client, sample_with_grouped_inventory, mock_scheduler, database, group_id
+):
+    sample_id = sample_with_grouped_inventory["sample"]
+    material_id = sample_with_grouped_inventory["material"]
+    assert database.items.find_one({"item_id": material_id})["group_ids"] == [group_id]
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [material_id]
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_refuses_inventory_of_another_group(
+    client, sample_with_grouped_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_grouped_inventory["sample"]
+    material_id = sample_with_grouped_inventory["material"]
+
+    # Move the material to a group that the user is not in
+    database.items.update_one({"item_id": material_id}, {"$set": {"group_ids": [ObjectId()]}})
+    assert client.get(f"/get-item-data/{material_id}").status_code == 404
+
+    response = _export_related(client, sample_id, [material_id])
+    assert response.status_code == 404
+    assert material_id in response.json["message"]
+    assert not mock_scheduler.add_job.called
+
+    # The item can still be exported, with whatever the export modal offers alongside it
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert material_id not in related_item_ids
+
+
+@pytest.fixture
+def sample_block_id(client, sample_with_shared_inventory):
+    response = client.post(
+        "/add-data-block/",
+        json={
+            "block_type": "comment",
+            "item_id": sample_with_shared_inventory["sample"],
+            "index": 0,
+        },
+    )
+    assert response.status_code == 200, response.json
+    return response.json["new_block_obj"]["block_id"]
+
+
+def test_item_export_with_related_items_selected_from_graph_with_blocks(
+    client, sample_with_shared_inventory, sample_block_id, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    # The block is a node of the graph, but is not offered as a related item
+    graph = client.get(f"/item-graph/{sample_id}").json
+    assert sample_block_id in {node["data"]["id"] for node in graph["nodes"]}
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_refuses_block_ids_as_related_items(
+    client, sample_with_shared_inventory, sample_block_id, mock_scheduler
+):
+    """A block ID is not an item ID, so it is refused like any other missing item.
+
+    Before the related items were checked, the export modal sent the IDs of the block
+    nodes in the item graph along with the items, and these were silently ignored.
+    """
+    response = _export_related(
+        client,
+        sample_with_shared_inventory["sample"],
+        [sample_with_shared_inventory["material"], sample_block_id],
+    )
+    assert response.status_code == 404
+    assert not mock_scheduler.add_job.called
+
+
 @pytest.fixture(autouse=True)
 def _set_export_app(app):
     """Ensure the module-level _app reference is set for background export tasks."""

@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field
 
 from pydatalab.models.entries import Entry
 from pydatalab.models.traits import HasOwner, HasRevisionControl
-from pydatalab.models.utils import BaseModel, PyObjectId
+from pydatalab.models.utils import BaseModel, BlockId, PyObjectId
 
 
 class DataBlockResponse(BaseModel):
@@ -20,7 +20,7 @@ class DataBlockResponse(BaseModel):
     blocktype: str
     """The type of the block."""
 
-    block_id: str
+    block_id: BlockId
     """A shorthand random ID for the block."""
 
     item_id: str | None = None
@@ -82,10 +82,10 @@ class DataBlockResponse(BaseModel):
 class HasBlocks(BaseModel):
     """Trait mixin for models that can have data blocks attached to them."""
 
-    blocks_obj: dict[str, DataBlockResponse] = Field({})
+    blocks_obj: dict[BlockId, DataBlockResponse] = Field({})
     """A mapping from block ID to block data."""
 
-    display_order: list[str] = Field([])
+    display_order: list[BlockId] = Field([])
     """The order in which to display block data in the UI."""
 
 
@@ -99,7 +99,7 @@ class Block(Entry, HasOwner, HasRevisionControl):
 
     type: Literal["blocks"] = "blocks"
 
-    block_id: str
+    block_id: BlockId
     """The runtime-generated shorthand ID for the block, used as the key in the
     parent item's `blocks_obj`/`display_order` and in the DOM."""
 

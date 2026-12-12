@@ -340,3 +340,75 @@ def test_create_eln_file_collection_not_found(tmp_path):
     output_file = tmp_path / "test.eln"
     with pytest.raises(ValueError, match="Collection .* not found"):
         create_eln_file("nonexistent_collection", str(output_file))
+
+
+@pytest.fixture
+def samples_with_comment_blocks(client, database):
+    """Two related samples, each with a comment block saved through the API, so that
+    their blocks are stored as references to the `blocks` collection."""
+    from pydatalab.models import Sample
+
+    item_ids = ["export_blocks_root", "export_blocks_related"]
+    try:
+        for item_id, parent in zip(item_ids, [None, item_ids[0]]):
+            sample = Sample(
+                item_id=item_id,
+                synthesis_constituents=(
+                    [{"item": {"item_id": parent, "type": "samples"}, "quantity": None}]
+                    if parent
+                    else []
+                ),
+            )
+            response = client.post(
+                "/new-sample/", json={"new_sample_data": json.loads(sample.model_dump_json())}
+            )
+            assert response.status_code == 201, response.json
+
+            response = client.post(
+                "/add-data-block/", json={"block_type": "comment", "item_id": item_id, "index": 0}
+            )
+            assert response.status_code == 200, response.json
+            block_data = response.json["new_block_obj"]
+            block_data["freeform_comment"] = f"comment on {item_id}"
+            response = client.post("/update-block/", json={"block_data": block_data})
+            assert response.status_code == 200, response.json
+
+        stored = database.items.find_one({"item_id": item_ids[0]}, {"blocks_obj": 1})
+        assert all("immutable_id" in block for block in stored["blocks_obj"].values())
+
+        yield item_ids
+    finally:
+        database.items.delete_many({"item_id": {"$in": item_ids}})
+
+
+def _exported_blocks(output_path) -> dict[str, list[dict]]:
+    """Map each exported item's `item_id` to the blocks inlined in its metadata.json."""
+    exported = {}
+    with zipfile.ZipFile(output_path) as zf:
+        for name in zf.namelist():
+            if name.endswith("/metadata.json"):
+                metadata = json.loads(zf.read(name))
+                exported[metadata["item_id"]] = list((metadata.get("blocks_obj") or {}).values())
+    return exported
+
+
+@pytest.mark.parametrize("include_related", [False, True])
+def test_create_eln_file_inlines_blocks(samples_with_comment_blocks, tmp_path, include_related):
+    root_id, related_id = samples_with_comment_blocks
+    output_path = tmp_path / "blocks.eln"
+
+    create_eln_file(
+        output_path,
+        item_id=root_id,
+        related_item_ids=[related_id] if include_related else None,
+    )
+
+    exported = _exported_blocks(output_path)
+    expected = [root_id, related_id] if include_related else [root_id]
+    assert sorted(exported) == sorted(expected)
+    for item_id in expected:
+        blocks = exported[item_id]
+        assert len(blocks) == 1, blocks
+        assert blocks[0]["blocktype"] == "comment"
+        assert blocks[0]["freeform_comment"] == f"comment on {item_id}"
+        assert "immutable_id" not in blocks[0]

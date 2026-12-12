@@ -28,7 +28,14 @@ import "@testing-library/cypress/add-commands";
 
 // Alternatively you can use CommonJS syntax:
 // require('./commands')
-const TODAY = new Date().toISOString().slice(0, -8);
+// Items created without an explicit date are dated when they are created, which may have been
+// on the previous (UTC) day if the test runs across midnight, so accept either date. This is
+// evaluated when each check runs, rather than once when the spec file is loaded.
+function recentDatesPattern() {
+  const now = Date.now();
+  const dates = [now, now - 24 * 60 * 60 * 1000].map((t) => new Date(t).toISOString().slice(0, 10));
+  return new RegExp(dates.join("|"));
+}
 const API_URL = Cypress.config("apiUrl");
 
 Cypress.Commands.add(
@@ -61,7 +68,7 @@ Cypress.Commands.add("verifySample", (item_id, name = null, date = null) => {
       if (date) {
         cy.contains(date.slice(0, 8));
       } else {
-        cy.contains(TODAY.split("T")[0]);
+        cy.contains(recentDatesPattern());
       }
       if (name) {
         cy.contains(name);
@@ -206,7 +213,7 @@ Cypress.Commands.add("verifyEquipment", (item_id, name = null, date = null, loca
       if (date) {
         cy.contains(date.slice(0, 8));
       } else {
-        cy.contains(TODAY.split("T")[0]);
+        cy.contains(recentDatesPattern());
       }
       if (name) {
         cy.contains(name);
@@ -372,7 +379,7 @@ Cypress.Commands.add("verifyStartingMaterial", (item_id, name = null, date = nul
       if (date) {
         cy.contains(date.slice(0, 8));
       } else {
-        cy.contains(TODAY.split("T")[0]);
+        cy.contains(recentDatesPattern());
       }
       if (name) {
         cy.contains(name);

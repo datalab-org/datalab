@@ -6,7 +6,7 @@ Cypress.on("window:before:load", (win) => {
   consoleSpy = cy.spy(win.console, "error");
 });
 
-let item_ids = ["editable_sample", "component1", "component2"];
+let item_ids = ["editable_sample", "component1", "component2", "slow_loading_sample"];
 
 before(() => {
   cy.loginViaTestMagicLink("test-user@datalab.test");
@@ -456,5 +456,28 @@ describe("Edit Page", () => {
 
     cy.wait(500);
     cy.get('[data-testid="add-block-dropdown-bottom"]').should("not.be.visible");
+  });
+
+  it("Only allows adding blocks once the item has loaded", () => {
+    cy.createSample("slow_loading_sample");
+    // Slow down loading the item, so that the page is used before it has loaded
+    cy.intercept({ method: "GET", url: /get-item-data/ }, (req) => {
+      req.on("response", (res) => res.setDelay(3000));
+    });
+    cy.get('[data-testid="search-input"]').type("slow_loading_sample");
+    cy.findByText("slow_loading_sample").click();
+
+    cy.get('[data-testid="add-block-button-top"]').should("have.class", "disabled");
+    cy.get('[data-testid="add-block-button-top"]')
+      .parent()
+      .should("have.attr", "title", "Loading the item…");
+
+    // Blocks chosen as soon as possible were previously lost, as they were picked
+    // before the item had loaded; now the clicks wait for the dropdown to be enabled
+    cy.get('[data-testid="add-block-button-top"]').click();
+    cy.get('[data-testid="add-block-dropdown"]').contains("Comment").click();
+    cy.get('[data-testid="add-block-button-top"]').click();
+    cy.get('[data-testid="add-block-dropdown"]').contains("Comment").click();
+    cy.get('.datablock-header [aria-label="updateBlock"]').should("have.length", 2);
   });
 });
