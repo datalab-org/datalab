@@ -348,10 +348,11 @@ def generate_unique_refcode():
     from pydatalab.config import CONFIG
     from pydatalab.mongo import get_database
 
-    refcode = f"{CONFIG.REFCODE_GENERATOR.generate()}"
+    # `generate()` already includes the `IDENTIFIER_PREFIX`, so it must not be prepended again
+    refcode = CONFIG.REFCODE_GENERATOR.generate()
     try:
         while get_database().items.find_one({"refcode": refcode}):
-            refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{CONFIG.REFCODE_GENERATOR.generate()}"
+            refcode = CONFIG.REFCODE_GENERATOR.generate()
     except Exception as exc:
         raise RuntimeError(f"Cannot check refcode for uniqueness: {exc}")
 
