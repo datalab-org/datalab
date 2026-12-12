@@ -279,7 +279,9 @@ To also store the items referenced in a field as relationships of the item, add
 ```
 
 The relationships are rebuilt from the field on every save, so clearing a reference removes its
-relationship. `datalab_ref_types` only filters the UI selector; the server accepts any item type.
+relationship. The built-in `synthesis_constituents` and cell component fields use the same
+mechanism. A field owns every relationship that has the same `relation` and `description` as its hint,
+so pick a distinct `description` for relationships that should be managed separately. `datalab_ref_types` only filters the UI selector; the server accepts any item type.
 
 ### Custom panels (full control)
 

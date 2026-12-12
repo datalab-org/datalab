@@ -7,7 +7,6 @@ from pydatalab.models.utils import (
     BaseModel,
     Constituent,
     EntryReference,
-    InlineSubstance,
     PyObjectId,
 )
 
@@ -159,86 +158,16 @@ class IsCollectable(BaseModel):
 class HasSynthesisInfo(BaseModel):
     """Trait mixin for models that have synthesis information."""
 
-    synthesis_constituents: list[Constituent] = Field([])
+    synthesis_constituents: list[Constituent] = Field(
+        default_factory=list,
+        json_schema_extra={
+            "datalab_relationship": {"relation": "parent", "description": "Is a constituent of"}
+        },
+    )
     """A list of references to constituent materials giving the amount and relevant inlined details of consituent items."""
 
     synthesis_description: str | None = None
     """Free-text details of the procedure applied to synthesise the sample"""
-
-    @model_validator(mode="after")
-    def add_missing_synthesis_relationships(self):
-        """Add any missing sample synthesis constituents to parent relationships"""
-        from pydatalab.models import constituent_item_types
-        from pydatalab.models.relationships import RelationshipType, TypedRelationship
-
-        matched_relationships: set[int] = set()
-        if self.synthesis_constituents is not None:
-            # Index by refcode *and* item_id so a stored relationship carrying an
-            # item_id still matches a refcode-enriched constituent (and vice-versa).
-            existing_parent_relationships = {
-                identifier: relationship
-                for relationship in self.relationships
-                if relationship.relation == RelationshipType.PARENT
-                for identifier in (relationship.refcode, relationship.item_id)
-                if identifier
-            }
-
-            for constituent in self.synthesis_constituents:
-                # If this is an inline relationship, just skip it
-                if isinstance(constituent.item, InlineSubstance):
-                    continue
-
-                refcode = constituent.item.refcode
-                item_id = constituent.item.item_id
-
-                relationship = existing_parent_relationships.get(refcode)
-                if relationship is None:
-                    # Only match on `item_id` if either side has no refcode: with two
-                    # different refcodes, it is another item that has reused the ID.
-                    candidate = existing_parent_relationships.get(item_id)
-                    if candidate is not None and not (candidate.refcode and refcode):
-                        relationship = candidate
-                if relationship is None:
-                    relationship = TypedRelationship(
-                        relation=RelationshipType.PARENT,
-                        refcode=refcode,
-                        item_id=item_id,
-                        type=constituent.item.type,
-                        description="Is a constituent of",
-                    )
-                    self.relationships.append(relationship)
-                else:
-                    # Back-fill a missing refcode, and refresh the stored copy of the
-                    # (mutable) `item_id`
-                    relationship.refcode = relationship.refcode or refcode
-                    relationship.item_id = item_id or relationship.item_id
-
-                # Register the relationship's identifiers in the index so a later
-                # constituent referencing the same entry matches it rather than
-                # appending a duplicate within this same validation pass.
-                for identifier in (relationship.refcode, relationship.item_id):
-                    if identifier:
-                        existing_parent_relationships[identifier] = relationship
-
-                # Keep track of the relationships that still have a constituent, to filter
-                # out those that have been deleted
-                matched_relationships.add(id(relationship))
-
-        # Finally, filter out any parent relationships with item that were removed
-        # from the synthesis constituents. The set of constituent-capable types is
-        # resolved dynamically so that custom item types are also cleaned up.
-        removable_types = constituent_item_types()
-        self.relationships = [
-            rel
-            for rel in self.relationships
-            if not (
-                id(rel) not in matched_relationships
-                and rel.relation == RelationshipType.PARENT
-                and rel.type in removable_types
-            )
-        ]
-
-        return self
 
 
 class HasSubstanceInfo(BaseModel):

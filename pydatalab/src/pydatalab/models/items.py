@@ -125,13 +125,16 @@ class Item(
         The relationships of these fields are removed before validation (see
         `remove_field_relationships`) and added again here, so clearing a reference also
         removes its relationship. Other relationships are left untouched.
+
+        References to the same item are collapsed into one relationship. Items are compared
+        by `refcode`, and only by their (mutable and reusable) `item_id` if either reference
+        has no `refcode`.
         """
         from pydatalab.models.relationships import TypedRelationship
         from pydatalab.models.schema_hints import relationship_hints
 
-        added: dict[tuple, set[str]] = {}
+        derived: list[TypedRelationship] = []
         for field, hint in relationship_hints(type(self)).items():
-            identifiers = added.setdefault((hint.relation, hint.description), set())
             for reference in iter_item_references(getattr(self, field)):
                 refcode = reference.refcode
                 item_id = reference.item_id
@@ -140,10 +143,24 @@ class Item(
                         f"References to items in {field!r} must provide a `refcode` or an "
                         f"`item_id`, not only an `immutable_id`: {reference!r}"
                     )
-                if refcode in identifiers or item_id in identifiers:
+                existing = next(
+                    (
+                        rel
+                        for rel in derived
+                        if (rel.relation, rel.description) == (hint.relation, hint.description)
+                        and (
+                            rel.refcode == refcode
+                            if rel.refcode and refcode
+                            else item_id and rel.item_id == item_id
+                        )
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    existing.refcode = existing.refcode or refcode
+                    existing.item_id = existing.item_id or item_id
                     continue
-                identifiers.update(i for i in (refcode, item_id) if i)
-                self.relationships.append(
+                derived.append(
                     TypedRelationship(
                         relation=hint.relation,
                         refcode=refcode,
@@ -152,5 +169,8 @@ class Item(
                         description=hint.description,
                     )
                 )
+
+        if derived:
+            self.relationships = derived + self.relationships
 
         return self
