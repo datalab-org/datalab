@@ -70,6 +70,7 @@ from pydatalab.versioning import (
     apply_protected_fields,
     check_version_access,
     get_next_version_number,
+    item_versions_query,
     save_version_snapshot,
 )
 
@@ -1391,8 +1392,8 @@ def list_versions(refcode):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1401,7 +1402,7 @@ def list_versions(refcode):
     versions = list(
         flask_mongo.db.item_versions.aggregate(
             [
-                {"$match": {"refcode": refcode}},
+                {"$match": item_versions_query(item)},
                 {
                     "$lookup": {
                         "from": "users",
@@ -1443,8 +1444,8 @@ def get_version(refcode, version_id):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1458,7 +1459,7 @@ def get_version(refcode, version_id):
     version = list(
         flask_mongo.db.item_versions.aggregate(
             [
-                {"$match": {"_id": version_object_id, "refcode": refcode}},
+                {"$match": {"_id": version_object_id, **item_versions_query(item)}},
                 # Lookup from user_id from users collection and fill in creator info
                 {
                     "$lookup": {
@@ -1498,8 +1499,8 @@ def compare_versions(refcode):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1513,8 +1514,12 @@ def compare_versions(refcode):
     except ValidationError as exc:
         raise BadRequest(f"Invalid query parameters: {exc}")
 
-    v1 = flask_mongo.db.item_versions.find_one({"_id": query_params.v1, "refcode": refcode})
-    v2 = flask_mongo.db.item_versions.find_one({"_id": query_params.v2, "refcode": refcode})
+    v1 = flask_mongo.db.item_versions.find_one(
+        {"_id": query_params.v1, **item_versions_query(item)}
+    )
+    v2 = flask_mongo.db.item_versions.find_one(
+        {"_id": query_params.v2, **item_versions_query(item)}
+    )
     if not v1 or not v2:
         raise NotFound("One or both versions not found")
 
@@ -1580,7 +1585,9 @@ def restore_version(refcode):
     if not current_item:
         raise NotFound
 
-    version = flask_mongo.db.item_versions.find_one({"_id": version_object_id, "refcode": refcode})
+    version = flask_mongo.db.item_versions.find_one(
+        {"_id": version_object_id, **item_versions_query(current_item)}
+    )
     if not version:
         raise NotFound
 
@@ -1752,8 +1759,8 @@ def delete_version(refcode, version_id):
     Requires write access to the item.
     """
     # Check if user has write access to the item (write access required)
-    has_access, _ = check_version_access(refcode, user_only=True)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=True)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1764,7 +1771,9 @@ def delete_version(refcode, version_id):
     except (InvalidId, TypeError):
         raise BadRequest(f"Invalid version_id: {version_id}")
 
-    result = flask_mongo.db.item_versions.delete_one({"_id": version_object_id, "refcode": refcode})
+    result = flask_mongo.db.item_versions.delete_one(
+        {"_id": version_object_id, **item_versions_query(item)}
+    )
     if result.deleted_count == 1:
         return jsonify({"status": "success"}), 200
     else:
