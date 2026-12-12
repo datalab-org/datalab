@@ -744,6 +744,33 @@
   resolved "https://registry.yarnpkg.com/@popperjs/core/-/core-2.11.8.tgz#6b79032e760a0899cd4204710beede972a3a185f"
   integrity sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A==
 
+"@primeicons/core@8.1.0":
+  version "8.1.0"
+  resolved "https://registry.yarnpkg.com/@primeicons/core/-/core-8.1.0.tgz#9c1d8150d44232bb2bcdd8d01751829587412d6d"
+  integrity sha512-1R+ZHF8gBiF6MR2Bro/RQd+fv7BhUywot74t7wZ77YaNk9K8UbgqlqRerur9oWRHTlnmMq8guJ3iQBGxy4Q4zA==
+  dependencies:
+    "@primeuix/utils" "^0.8.0"
+
+"@primeicons/vue@^8.0.0":
+  version "8.1.0"
+  resolved "https://registry.yarnpkg.com/@primeicons/vue/-/vue-8.1.0.tgz#ba598fc1e3634b2d1dff6f9e932863013ef293ff"
+  integrity sha512-lkV4AncOmYsAhRGqa4uSmxrWuaejWHT5z0ZjZdd9bZKgPTevGR96WjJDj4g/pdhkKwUt7IRA9UxXYI3zZ8/X6A==
+  dependencies:
+    "@primeicons/core" "8.1.0"
+    "@primeuix/utils" "^0.8.0"
+
+"@primeui/license-manager@^1.0.0":
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/@primeui/license-manager/-/license-manager-1.1.0.tgz#d19ec4c6c4831b9b7b64a91a35b8c83cb50e69ed"
+  integrity sha512-irjhOGs6Xjwh1JhMyXtdUsYCsve6kBySZzDUhS/mWxsjwQm/wSN7oulyP/f5huJKdhZSzaN6rVApwpp4nDWE1g==
+
+"@primeuix/motion@^1.0.0":
+  version "1.0.0"
+  resolved "https://registry.yarnpkg.com/@primeuix/motion/-/motion-1.0.0.tgz#625c2423adee9fa22cfd298a595828a8c20bf028"
+  integrity sha512-rqpFRKmUVp9BI3YQKdok0rLUwzYShXzuuxy72Kq74xYRV14eR+4+XrIXOdyVs7j7CYV0ajYowiRpJCrVgdrq6A==
+  dependencies:
+    "@primeuix/utils" "^0.8.0"
+
 "@primeuix/styled@^0.7.4":
   version "0.7.4"
   resolved "https://registry.yarnpkg.com/@primeuix/styled/-/styled-0.7.4.tgz#d2108a7fad297dea60d549b2c10ed744dc0cbc0e"
@@ -751,12 +778,19 @@
   dependencies:
     "@primeuix/utils" "^0.6.1"
 
-"@primeuix/styles@^2.0.3":
-  version "2.0.3"
-  resolved "https://registry.yarnpkg.com/@primeuix/styles/-/styles-2.0.3.tgz#e42d14c138fe092683228d65a3f6de17de70d6a0"
-  integrity sha512-2ykAB6BaHzR/6TwF8ShpJTsZrid6cVIEBVlookSdvOdmlWuevGu5vWOScgIwqWwlZcvkFYAGR/SUV3OHCTBMdw==
+"@primeuix/styled@^1.2.0":
+  version "1.2.0"
+  resolved "https://registry.yarnpkg.com/@primeuix/styled/-/styled-1.2.0.tgz#8ef8bcdefe8642db3ce605c0319b52cec22cf757"
+  integrity sha512-PaZ2CMkMGcW03XO3CawHbCCxB9rj0IFKj/7lOmNLYw9s4UqgeleJVii2BJ7P0Un3OxIG7oU9wnjsamrp1QFchQ==
   dependencies:
-    "@primeuix/styled" "^0.7.4"
+    "@primeuix/utils" "^0.8.3"
+
+"@primeuix/styles@^3.1.1":
+  version "3.1.1"
+  resolved "https://registry.yarnpkg.com/@primeuix/styles/-/styles-3.1.1.tgz#c828520d4f7e0c8748c231b80573cebf15b0fdd3"
+  integrity sha512-7ujpnhU5cU/ZCE/RoQJoKBFJEV6OWZSILWipEk8yfXnaNnED3jmBsG/qATv8DhLEJeJPiCGE2t64iWyfwSDBjg==
+  dependencies:
+    "@primeuix/styled" "^1.2.0"
 
 "@primeuix/themes@2.0.3":
   version "2.0.3"
@@ -765,26 +799,32 @@
   dependencies:
     "@primeuix/styled" "^0.7.4"
 
-"@primeuix/utils@^0.6.1", "@primeuix/utils@^0.6.2":
+"@primeuix/utils@^0.6.1":
   version "0.6.4"
   resolved "https://registry.yarnpkg.com/@primeuix/utils/-/utils-0.6.4.tgz#f436eae1be166662d424b8550a97ba0c150819e6"
   integrity sha512-pZ5f+vj7wSzRhC7KoEQRU5fvYAe+RP9+m39CTscZ3UywCD1Y2o6Fe1rRgklMPSkzUcty2jzkA0zMYkiJBD1hgg==
 
-"@primevue/core@4.5.5":
-  version "4.5.5"
-  resolved "https://registry.yarnpkg.com/@primevue/core/-/core-4.5.5.tgz#c450314a6e891f9840c915ccace3055e84d03087"
-  integrity sha512-JpkXhq1ddc70JdsC3CC4dM+UbeeWuCW/8DpS9dNBfrOk824TLSlRlMEGFyVKqRMn5WPQvYLiy3xXfLQeNdSqhQ==
-  dependencies:
-    "@primeuix/styled" "^0.7.4"
-    "@primeuix/utils" "^0.6.2"
+"@primeuix/utils@^0.8.0", "@primeuix/utils@^0.8.3":
+  version "0.8.3"
+  resolved "https://registry.yarnpkg.com/@primeuix/utils/-/utils-0.8.3.tgz#fff5dbd2e9c3c5953d340ef82b9a0bc872f3588f"
+  integrity sha512-UyFtnzxHfG7UqbOqUsjMXpe96h36eDre9Iw+zkZuJHsplHdoXNWgovDkoGZNxw4V5ZUHP1Y3pIu0kJw0OhmT0g==
 
-"@primevue/icons@4.5.5":
-  version "4.5.5"
-  resolved "https://registry.yarnpkg.com/@primevue/icons/-/icons-4.5.5.tgz#282702f4a21393a9bbde2b326efe1454169f1365"
-  integrity sha512-eteOhTdAOXEYE9qW1AOrBBgDxQ2szHJxSkEK1XVdV2TKxGM5FQf03Ovms0VDyZTc16XBIgvwYjXJQS0BPbhPaA==
+"@primevue/core@5.0.6":
+  version "5.0.6"
+  resolved "https://registry.yarnpkg.com/@primevue/core/-/core-5.0.6.tgz#1c524e038364c04dc8f25287e6f9585cd3e68874"
+  integrity sha512-Q1OAyANlbd3/CVufEsrAySUa6DrD5xELkc/eqdQP0i+HmSngmW7Tx0qjtbQ23dGJLRf3VVbso3Dm5/P60b8koQ==
   dependencies:
-    "@primeuix/utils" "^0.6.2"
-    "@primevue/core" "4.5.5"
+    "@primeui/license-manager" "^1.0.0"
+    "@primeuix/styled" "^1.2.0"
+    "@primeuix/utils" "^0.8.3"
+
+"@primevue/icons@5.0.6":
+  version "5.0.6"
+  resolved "https://registry.yarnpkg.com/@primevue/icons/-/icons-5.0.6.tgz#8c167f4cb5352a4188c05db02800907b1410124b"
+  integrity sha512-wZ+dDLGcwdVQtEQrRUaAnXzbgl8tcIhR4afGrHU6VipZSNbTtZ91PySnWEzgDsyaet5mY2oUoq1djh0k4Afr/w==
+  dependencies:
+    "@primeuix/utils" "^0.8.3"
+    "@primevue/core" "5.0.6"
 
 "@rolldown/binding-android-arm-eabi@1.3.4":
   version "1.3.4"
@@ -4906,16 +4946,19 @@ primeicons@^7.0.0:
   resolved "https://registry.yarnpkg.com/primeicons/-/primeicons-7.0.0.tgz#6b25c3fdcb29bb745a3035bdc1ed5902f4a419cf"
   integrity sha512-jK3Et9UzwzTsd6tzl2RmwrVY/b8raJ3QZLzoDACj+oTJ0oX7L9Hy+XnVwgo4QVKlKpnP/Ur13SXV/pVh4LzaDw==
 
-primevue@4.5.5:
-  version "4.5.5"
-  resolved "https://registry.yarnpkg.com/primevue/-/primevue-4.5.5.tgz#9bbaa59583418fab2d2d74bf3b6d30f4c9a851ad"
-  integrity sha512-Kv5REIewCdP806QaoU+4nBXfmpzOGFKkZ9qH4KsL6MjiAQVc4PUzypt8erl4r3Vzh3nr3aWZIxkxYRRsLGiX2A==
+primevue@5.0.6:
+  version "5.0.6"
+  resolved "https://registry.yarnpkg.com/primevue/-/primevue-5.0.6.tgz#8114011d71ae42a32fcd65360b55eefd6f3f5377"
+  integrity sha512-mgbHF2Ca/N5pDyX53W4HUqbLv2EpCBWu9/cMhIdujiCpROHaFwWHx5yojqxtXRGQXbyii6HBXwhCXKlW/QRWnA==
   dependencies:
-    "@primeuix/styled" "^0.7.4"
-    "@primeuix/styles" "^2.0.3"
-    "@primeuix/utils" "^0.6.2"
-    "@primevue/core" "4.5.5"
-    "@primevue/icons" "4.5.5"
+    "@primeicons/vue" "^8.0.0"
+    "@primeui/license-manager" "^1.0.0"
+    "@primeuix/motion" "^1.0.0"
+    "@primeuix/styled" "^1.2.0"
+    "@primeuix/styles" "^3.1.1"
+    "@primeuix/utils" "^0.8.3"
+    "@primevue/core" "5.0.6"
+    "@primevue/icons" "5.0.6"
 
 process-on-spawn@^1.0.0:
   version "1.1.0"
