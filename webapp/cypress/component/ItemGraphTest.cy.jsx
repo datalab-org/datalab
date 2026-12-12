@@ -188,6 +188,14 @@ describe("ItemGraph", () => {
     });
   });
 
+  it("can be unmounted while an elk layout is still running", () => {
+    mountGraph(mixedTypeGraph, { defaultGraphStyle: "elk-stress" });
+    cy.get('#cy[data-layout-running="true"]').then(() => Cypress.vueWrapper.unmount());
+    // elk cannot be interrupted: give the abandoned run time to finish, as Cypress
+    // fails the test on any uncaught error from it
+    cy.wait(1000);
+  });
+
   describe("layout algorithms", () => {
     const layouts = ["euler", "cola", "fcose", "elk-stress", "elk-disco", "random"];
     layouts.forEach((layout) => {
