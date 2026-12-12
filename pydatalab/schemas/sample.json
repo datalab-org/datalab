@@ -1064,7 +1064,10 @@
       "title": "Cas"
     },
     "synthesis_constituents": {
-      "default": [],
+      "datalab_relationship": {
+        "description": "Is a constituent of",
+        "relation": "parent"
+      },
       "description": "A list of references to constituent materials giving the amount and relevant inlined details of consituent items.",
       "items": {
         "$ref": "#/$defs/Constituent"
