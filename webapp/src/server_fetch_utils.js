@@ -1551,18 +1551,10 @@ export function fetchUserActivity(userId = null) {
   });
 }
 
+// Rejects with the server's error message; the caller reports it, as it knows what
+// was being exported.
 export async function startCollectionExport(collection_id) {
-  return fetch_post(`${API_URL}/collections/${collection_id}/export`, {})
-    .then(function (response_json) {
-      return response_json;
-    })
-    .catch((error) => {
-      DialogService.error({
-        title: "Export Failed",
-        message: `Failed to start collection export: ${error}`,
-      });
-      throw error;
-    });
+  return fetch_post(`${API_URL}/collections/${collection_id}/export`, {});
 }
 
 export async function getExportStatus(task_id) {
@@ -1583,18 +1575,10 @@ export function getExportDownloadUrl(task_id) {
   return `${API_URL}/exports/${task_id}/download`;
 }
 
+// Rejects with the server's error message; the caller reports it, as it knows what
+// was being exported.
 export async function startItemExport(item_id, options = {}) {
-  return fetch_post(`${API_URL}/items/${item_id}/export`, options)
-    .then(function (response_json) {
-      return response_json;
-    })
-    .catch((error) => {
-      DialogService.error({
-        title: "Export Failed",
-        message: `Failed to start item export: ${error}`,
-      });
-      throw error;
-    });
+  return fetch_post(`${API_URL}/items/${item_id}/export`, options);
 }
 
 // ****************************************************************************
