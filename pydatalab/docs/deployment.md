@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Deploying *datalab* and server administration
 
 This document will describe the process of manually deploying a *datalab* instance with
@@ -193,6 +195,52 @@ Currently most administration tasks must be handled directly inside the Python A
 Several helper routines are available as `invoke` tasks in `tasks.py` in the `pydatalab` root folder.
 You can list all available tasks by running `invoke --list` in the root `pydatalab` folder after installing the package with the `dev` extras (e.g., `uv sync --dev`).
 In the future, many admin tasks (e.g., updating user info, allowing/blocking user accounts, defining subgroups) will be accessible in the web UI.
+
+### Logging
+
+The API writes one log line per request handled (except successful healthchecks), alongside its other application logs.
+By default these are human-readable, coloured lines written to stderr.
+For collection by a log aggregator (e.g., [Grafana Loki](https://grafana.com/oss/loki/) via [Alloy](https://grafana.com/docs/alloy/)), set [`LOG_FORMAT`][pydatalab.config.ServerConfig.LOG_FORMAT] to `"json"` (e.g., with the environment variable `PYDATALAB_LOG_FORMAT=json`) to instead write one JSON object per line to stdout.
+Any [`LOG_FILE`][pydatalab.config.ServerConfig.LOG_FILE] is always written in the plain-text format.
+
+Debug-level logs are disabled by default, as they are voluminous (e.g., the inputs and outputs of many routes) and are rarely needed in production; set [`DEBUG`][pydatalab.config.ServerConfig.DEBUG] to `true` (or `PYDATALAB_DEBUG=true`) to enable them temporarily when troubleshooting.
+Versions of *datalab* before this change enabled `DEBUG` by default, so set `"DEBUG": false` explicitly in the config of older deployments that ship their logs to an aggregator.
+The development server (`invoke dev.serve`, also used by the Docker `dev` target) and the test suite still enable debug logs unless `PYDATALAB_DEBUG` is set; pass `--no-debug-logs` to `invoke dev.serve` to disable them.
+
+Email addresses are pseudonymised in log messages, keeping only their first character and domain (e.g., `j***@cam.ac.uk`); users are otherwise identified by their database ID in the `user_id` field.
+
+Every JSON line contains the following fields:
+
+| Field | Description |
+|---|---|
+| `ts` | UTC timestamp in ISO 8601 format with milliseconds, e.g., `2026-12-05T14:03:11.123Z` |
+| `level` | `debug`, `info`, `warning`, `error` or `critical` |
+| `logger` | The name of the logger, e.g., `pydatalab` or `gunicorn.error` |
+| `msg` | The rendered log message |
+| `request_id` | The ID of the request (or of the request that started a background task), or `null` outside of a request |
+| `source` | The module, function and line that emitted the line, e.g., `pydatalab.routes.v0_1.items:get_item:120` |
+| `pid` | The process ID |
+| `kind` | `access` for the per-request line, `app` otherwise |
+
+and, where relevant:
+
+- `user_id`: the database ID of the authenticated user (never their email address), on lines logged during a request once the user has been loaded;
+- `exception`: the formatted traceback, kept within the same JSON object;
+- any additional context passed to the logger (e.g., `task_id`, `block_type`, `item_id`, `task_status` and `duration_ms` for background block processing tasks).
+
+Access lines (`kind: "access"`) also contain `method`, `path` (without the query string), `route` (the name of the Flask endpoint without any API version prefix, e.g., `items.get_item_by_id`, or `null` when no route matched), `status`, `duration_ms`, `bytes` (the response size, or `null` for streamed responses) and `client_ip` (the last entry of any `X-Forwarded-For` header, i.e., the address seen by a single reverse proxy hop, otherwise the address of the direct peer).
+
+Each request is assigned an ID that is returned in the `X-Request-ID` response header.
+If the request already carries an `X-Request-ID` header (e.g., set from nginx's `$request_id` with `proxy_set_header X-Request-ID $request_id;`) made of 8 to 64 letters, digits, `.`, `_` or `-`, that ID is reused, so that proxy and API logs can be correlated; otherwise a new random ID is generated.
+The pretty format shows only the first 8 characters of generated IDs.
+
+When the API is served with gunicorn from the `pydatalab` directory (as in the Docker image), the bundled `gunicorn.conf.py` also routes gunicorn's own messages (e.g., worker boots and timeouts) through the same JSON formatter; elsewhere, pass `--logger-class pydatalab.gunicorn_logging.GunicornLogger` to gunicorn.
+
+JSON logs can be read by hand in the pretty format by piping them through `python -m pydatalab.logger` (lines that are not JSON are passed through unchanged), using either a local installation of *datalab* or the one inside the API container, e.g.,
+
+```shell
+docker compose logs --no-log-prefix -f api | docker compose exec -T api /opt/.venv/bin/python -m pydatalab.logger
+```
 
 ### Importing chemical inventories
 

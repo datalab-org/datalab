@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Installation
 
 *datalab* is intended to be deployed on a persistent server accessible on the web that can act as a data management platform
@@ -165,6 +167,7 @@ Run the server from the `pydatalab` folder with either:
 
 This is a thin wrapper around `flask run` that defaults to port 5001 with `--reload` enabled and injects an insecure development secret key if `PYDATALAB_SECRET_KEY` is not already set in the environment.
 Pass `--no-reload` to disable the Werkzeug reloader, or `--testing` to enable `CONFIG.TESTING` (required for logging in as test users — see below).
+Unlike in deployments, where `CONFIG.DEBUG` is off by default, debug-level logs are enabled unless `PYDATALAB_DEBUG` is set (e.g., in `.env`); pass `--no-debug-logs` to disable them.
 
 If you would rather invoke Flask directly, the equivalent command is:
 

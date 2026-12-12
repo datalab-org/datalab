@@ -1,9 +1,10 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Send an email using Flask-Mail with the configured SMTP server."""
 
 from flask_mail import Mail, Message
 
 from pydatalab.config import CONFIG
-from pydatalab.logger import LOGGER
+from pydatalab.logger import LOGGER, mask_email
 
 MAIL = Mail()
 
@@ -21,7 +22,7 @@ def send_mail(recipient: str, subject: str, body: str):
         body (str): The body of the email.
 
     """
-    LOGGER.debug("Sending email to %s with subject %s", recipient, subject)
+    LOGGER.debug("Sending email to %s with subject %s", mask_email(recipient), subject)
 
     sender = None
     if CONFIG.EMAIL_AUTH_SMTP_SETTINGS is not None:
@@ -35,4 +36,4 @@ def send_mail(recipient: str, subject: str, body: str):
     )
     MAIL.connect()
     MAIL.send(message)
-    LOGGER.debug("Email sent to %s", recipient)
+    LOGGER.debug("Email sent to %s", mask_email(recipient))

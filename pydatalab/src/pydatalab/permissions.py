@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import datetime
 from functools import wraps
 from hashlib import sha512
@@ -275,7 +276,11 @@ def _get_base_permissions(
         )
         if managed_users:
             managed_users = [u["_id"] for u in managed_users]
-            LOGGER.debug("Found managed users %s for user %s", managed_users, current_user.person)
+            LOGGER.debug(
+                "Found managed users %s for user %s",
+                managed_users,
+                current_user.person.immutable_id,
+            )
 
         # Create user permissions conditions related to their ownership of items and managed users
         user_perm_conditions = [
