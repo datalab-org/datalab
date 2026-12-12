@@ -83,6 +83,9 @@ describe("SampleGraphExportModal", () => {
     it("shows the server's message in one dialog when exporting only this item", () => {
       const message = 'Item "SAMPLE1" was not found, or you do not have access to it.';
       refuse(message);
+      // Exporting only this item hides the graph; let its layout finish first, as elk
+      // cannot be stopped and fails if the graph is destroyed mid-layout
+      cy.get('#cy[data-layout-running="false"]', { timeout: 10000 });
       cy.get("#export-only-this").check();
       cy.contains("button", "Export Item").click();
       cy.wait("@refusedExport");
