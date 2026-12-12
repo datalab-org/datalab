@@ -145,8 +145,25 @@ import fcose from "cytoscape-fcose";
 
 cytoscape.use(cola);
 cytoscape.use(euler);
-cytoscape.use(elk);
 cytoscape.use(fcose);
+
+// elk computes its layout asynchronously and its stop() does nothing, so a stopped layout
+// would still position its nodes on finishing, failing if the graph has been destroyed.
+// Record that it was stopped, and ignore its late result.
+cytoscape.use((register) =>
+  elk((type, name, ElkLayout) => {
+    ElkLayout.prototype.stop = function () {
+      this.stopped = true;
+      return this;
+    };
+    register(type, name, ElkLayout);
+  }),
+);
+const collectionPrototype = Object.getPrototypeOf(cytoscape({ headless: true }).collection());
+const { layoutPositions } = collectionPrototype;
+collectionPrototype.layoutPositions = function (layout, ...args) {
+  return layout.stopped ? this : layoutPositions.call(this, layout, ...args);
+};
 
 const layoutOptions = {
   "elk-disco": {
