@@ -224,8 +224,17 @@ export default {
         const previouslySelected = new Set(this.selectedSampleIds);
         const wasSelectAll = this.selectAll;
 
+        // The graph also contains a node per data block (keyed by block ID); blocks are
+        // exported with their items, and the server refuses IDs that are not items
         this.relatedSamples = graphData.nodes
-          .filter((node) => node && node.data && node.data.id && node.data.id !== this.itemId)
+          .filter(
+            (node) =>
+              node &&
+              node.data &&
+              node.data.id &&
+              node.data.id !== this.itemId &&
+              node.data.type !== "blocks",
+          )
           .map((node) => ({
             id: node.data.id,
             name: node.data.name || node.data.label || node.data.id,

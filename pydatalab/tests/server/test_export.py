@@ -608,6 +608,184 @@ def test_item_export_rejects_malformed_related_item_ids(
     assert not mock_scheduler.add_job.called
 
 
+@pytest.fixture
+def sample_with_shared_inventory(client, another_client, database):
+    """A sample owned by `user_id` that was made from a starting material that
+    `another_user_id` added to the shared (ungrouped) inventory."""
+    from pydatalab.models import Sample, StartingMaterial
+
+    material_id = "export_shared_inventory_material"
+    sample_id = "export_sample_from_inventory"
+
+    try:
+        material = StartingMaterial(item_id=material_id)
+        response = another_client.post(
+            "/new-sample/", json={"new_sample_data": json.loads(material.model_dump_json())}
+        )
+        assert response.status_code == 201, response.json
+
+        sample = Sample(
+            item_id=sample_id,
+            synthesis_constituents=[
+                {"item": {"item_id": material_id, "type": "starting_materials"}, "quantity": None}
+            ],
+        )
+        response = client.post(
+            "/new-sample/", json={"new_sample_data": json.loads(sample.model_dump_json())}
+        )
+        assert response.status_code == 201, response.json
+
+        yield {"sample": sample_id, "material": material_id}
+    finally:
+        database.items.delete_many({"item_id": {"$in": [material_id, sample_id]}})
+
+
+def _related_ids_as_selected_in_export_modal(client, item_id):
+    """Mimic `SampleGraphExportModal.vue`, which offers every item node of the item graph
+    except the root item as a related item, and selects them all by default.
+
+    The graph also has a node for each data block, keyed by its block ID, which the modal
+    must leave out (see `test_item_export_refuses_block_ids_as_related_items`).
+    """
+    graph = client.get(f"/item-graph/{item_id}")
+    assert graph.status_code == 200
+    return [
+        node["data"]["id"]
+        for node in graph.json["nodes"]
+        if node["data"]["id"] != item_id and node["data"]["type"] != "blocks"
+    ]
+
+
+def test_item_export_allows_shared_inventory_related_item(
+    client, sample_with_shared_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    # The starting material belongs to another user, but is readable by everyone
+    assert client.get(f"/get-item-data/{material_id}").status_code == 200
+
+    response = _export_related(client, sample_id, [material_id])
+    assert response.status_code == 202, response.json
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [material_id]
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_with_related_items_selected_from_graph(
+    client, sample_with_shared_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+@pytest.fixture
+def sample_with_grouped_inventory(another_client, sample_with_shared_inventory, group_id):
+    """As `sample_with_shared_inventory`, but with the starting material restricted to a
+    group that both users are in."""
+    material_id = sample_with_shared_inventory["material"]
+    refcode = another_client.get(f"/get-item-data/{material_id}").json["item_data"]["refcode"]
+    response = another_client.patch(
+        f"/items/{refcode}/permissions", json={"groups": [{"immutable_id": str(group_id)}]}
+    )
+    assert response.status_code == 200, response.json
+    return sample_with_shared_inventory
+
+
+def test_item_export_allows_grouped_inventory_related_item(
+    client, sample_with_grouped_inventory, mock_scheduler, database, group_id
+):
+    sample_id = sample_with_grouped_inventory["sample"]
+    material_id = sample_with_grouped_inventory["material"]
+    assert database.items.find_one({"item_id": material_id})["group_ids"] == [group_id]
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+    assert mock_scheduler.add_job.call_args.kwargs["args"][4] == [material_id]
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_refuses_inventory_of_another_group(
+    client, sample_with_grouped_inventory, mock_scheduler, database
+):
+    sample_id = sample_with_grouped_inventory["sample"]
+    material_id = sample_with_grouped_inventory["material"]
+
+    # Move the material to a group that the user is not in
+    database.items.update_one({"item_id": material_id}, {"$set": {"group_ids": [ObjectId()]}})
+    assert client.get(f"/get-item-data/{material_id}").status_code == 404
+
+    response = _export_related(client, sample_id, [material_id])
+    assert response.status_code == 404
+    assert not mock_scheduler.add_job.called
+
+    # The item can still be exported, with whatever the export modal offers alongside it
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert material_id not in related_item_ids
+
+
+@pytest.fixture
+def sample_block_id(client, sample_with_shared_inventory):
+    response = client.post(
+        "/add-data-block/",
+        json={
+            "block_type": "comment",
+            "item_id": sample_with_shared_inventory["sample"],
+            "index": 0,
+        },
+    )
+    assert response.status_code == 200, response.json
+    return response.json["new_block_obj"]["block_id"]
+
+
+def test_item_export_with_related_items_selected_from_graph_with_blocks(
+    client, sample_with_shared_inventory, sample_block_id, mock_scheduler, database
+):
+    sample_id = sample_with_shared_inventory["sample"]
+    material_id = sample_with_shared_inventory["material"]
+
+    # The block is a node of the graph, but is not offered as a related item
+    graph = client.get(f"/item-graph/{sample_id}").json
+    assert sample_block_id in {node["data"]["id"] for node in graph["nodes"]}
+
+    related_item_ids = _related_ids_as_selected_in_export_modal(client, sample_id)
+    assert related_item_ids == [material_id]
+
+    response = _export_related(client, sample_id, related_item_ids)
+    assert response.status_code == 202, response.json
+
+    database.tasks.delete_one({"task_id": response.json["task_id"]})
+
+
+def test_item_export_refuses_block_ids_as_related_items(
+    client, sample_with_shared_inventory, sample_block_id, mock_scheduler
+):
+    """A block ID is not an item ID, so it is refused like any other missing item.
+
+    Before the related items were checked, the export modal sent the IDs of the block
+    nodes in the item graph along with the items, and these were silently ignored.
+    """
+    response = _export_related(
+        client,
+        sample_with_shared_inventory["sample"],
+        [sample_with_shared_inventory["material"], sample_block_id],
+    )
+    assert response.status_code == 404
+    assert not mock_scheduler.add_job.called
+
+
 @pytest.fixture(autouse=True)
 def _set_export_app(app):
     """Ensure the module-level _app reference is set for background export tasks."""
