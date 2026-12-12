@@ -9,7 +9,9 @@ done directly in the database.
 
 import json
 
-from pydatalab.models import Sample, StartingMaterial
+import pytest
+
+from pydatalab.models import Cell, Sample, StartingMaterial
 
 
 def _rename(database, old_item_id: str, new_item_id: str) -> None:
@@ -106,6 +108,63 @@ def test_graph_with_refcode_only_relationship(client, database):
     assert graph.status_code == 200
     edges = {(e["data"]["source"], e["data"]["target"]) for e in graph.json["edges"]}
     assert ("mutid-refonly-material", "mutid-refonly-sample") in edges
+
+
+def _constituent(item_id: str) -> dict:
+    return {"item": {"item_id": item_id, "type": "starting_materials"}, "quantity": None}
+
+
+def _graph_edges(client, item_id: str) -> set[tuple[str, str]]:
+    graph = client.get(f"/item-graph/{item_id}").json
+    return {(e["data"]["source"], e["data"]["target"]) for e in graph["edges"]}
+
+
+@pytest.mark.parametrize(
+    "model, field", [(Sample, "synthesis_constituents"), (Cell, "positive_electrode")]
+)
+def test_constituent_reusing_renamed_item_id(client, database, model, field):
+    """A new item that takes a renamed constituent's old ID must get its own
+    relationship when it is also added as a constituent.
+    """
+    prefix = f"mutid-reuse-{model.__name__.lower()}"
+    old_id, renamed_id, holder_id = f"{prefix}-a", f"{prefix}-a-renamed", f"{prefix}-holder"
+
+    _create(client, StartingMaterial(item_id=old_id))
+    _create(client, model(item_id=holder_id, **{field: [_constituent(old_id)]}))
+    _rename(database, old_id, renamed_id)
+    _create(client, StartingMaterial(item_id=old_id))
+
+    data = client.get(f"/get-item-data/{holder_id}").json["item_data"]
+    data[field].append(_constituent(old_id))
+    response = client.post("/save-item/", json={"item_id": holder_id, "data": data})
+    assert response.status_code == 200, response.json
+
+    assert _graph_edges(client, holder_id) == {(renamed_id, holder_id), (old_id, holder_id)}
+
+    # The stored copy of the renamed item's ID has also been refreshed
+    stored = database.items.find_one({"item_id": holder_id})["relationships"]
+    assert sorted(r["item_id"] for r in stored) == sorted([old_id, renamed_id])
+
+
+def test_swap_constituent_for_item_reusing_its_id(client, database):
+    """Replacing a renamed constituent with a new item that has taken its old ID
+    must replace the relationship, rather than keep the one to the renamed item.
+    """
+    _create(client, StartingMaterial(item_id="mutid-swap"))
+    _create(
+        client,
+        Sample(item_id="mutid-swap-sample", synthesis_constituents=[_constituent("mutid-swap")]),
+    )
+    _rename(database, "mutid-swap", "mutid-swap-renamed")
+    _create(client, StartingMaterial(item_id="mutid-swap"))
+
+    data = client.get("/get-item-data/mutid-swap-sample").json["item_data"]
+    data["synthesis_constituents"] = [_constituent("mutid-swap")]
+    response = client.post("/save-item/", json={"item_id": "mutid-swap-sample", "data": data})
+    assert response.status_code == 200, response.json
+
+    assert _graph_edges(client, "mutid-swap-sample") == {("mutid-swap", "mutid-swap-sample")}
+    assert _graph_edges(client, "mutid-swap-renamed") == set()
 
 
 def test_blocks_after_renaming_item(client, database):

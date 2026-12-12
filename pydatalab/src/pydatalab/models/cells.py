@@ -114,9 +114,13 @@ class Cell(Item):
                 refcode = constituent.item.refcode
                 item_id = constituent.item.item_id
 
-                relationship = existing_parthood_relationships.get(
-                    refcode
-                ) or existing_parthood_relationships.get(item_id)
+                relationship = existing_parthood_relationships.get(refcode)
+                if relationship is None:
+                    # Only match on `item_id` if either side has no refcode: with two
+                    # different refcodes, it is another item that has reused the ID.
+                    candidate = existing_parthood_relationships.get(item_id)
+                    if candidate is not None and not (candidate.refcode and refcode):
+                        relationship = candidate
                 if relationship is None:
                     relationship = TypedRelationship(
                         relation=RelationshipType.PARTHOOD,
@@ -127,9 +131,10 @@ class Cell(Item):
                     )
                     self.relationships.append(relationship)
                 else:
-                    # Back-fill any identifier missing from the stored relationship
+                    # Back-fill a missing refcode, and refresh the stored copy of the
+                    # (mutable) `item_id`
                     relationship.refcode = relationship.refcode or refcode
-                    relationship.item_id = relationship.item_id or item_id
+                    relationship.item_id = item_id or relationship.item_id
 
                 # Register the relationship's identifiers in the index so a later
                 # constituent referencing the same entry matches it rather than
