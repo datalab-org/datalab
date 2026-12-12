@@ -267,12 +267,20 @@ def _get_base_permissions(
         ]
     }
     if current_user.is_authenticated and current_user.person is not None:
+        # Group memberships and management relationships only grant access to active accounts;
+        # they are retained (rather than removed) on deactivation so that access is restored
+        # if the account is reactivated
+        is_active = current_user.account_status == AccountStatus.ACTIVE
+
         # find managed users under the given user (can later be expanded to groups)
-        managed_users = list(
-            get_database().users.find(
-                {"managers": {"$in": [current_user.person.immutable_id]}}, projection={"_id": 1}
+        managed_users: list = []
+        if is_active:
+            managed_users = list(
+                get_database().users.find(
+                    {"managers": {"$in": [current_user.person.immutable_id]}},
+                    projection={"_id": 1},
+                )
             )
-        )
         if managed_users:
             managed_users = [u["_id"] for u in managed_users]
             LOGGER.debug("Found managed users %s for user %s", managed_users, current_user.person)
@@ -283,7 +291,7 @@ def _get_base_permissions(
         ]
 
         user_group_ids = []
-        if current_user.person.groups:
+        if current_user.person.groups and is_active:
             user_group_ids = [group.immutable_id for group in current_user.person.groups]
 
         # If we are not restricting to user-only (i.e., writes, deletes), then also add group-based permissions
