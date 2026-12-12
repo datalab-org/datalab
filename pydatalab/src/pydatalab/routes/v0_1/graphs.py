@@ -2,7 +2,11 @@ from flask import Blueprint, jsonify, request
 
 from pydatalab.blocks.store import is_block_reference
 from pydatalab.mongo import flask_mongo
-from pydatalab.permissions import active_users_or_get_only, get_default_permissions
+from pydatalab.permissions import (
+    INVENTORY_TYPES,
+    active_users_or_get_only,
+    get_default_permissions,
+)
 
 GRAPHS = Blueprint("graphs", __name__)
 
@@ -16,6 +20,7 @@ _GRAPH_PROJECTION = {
     "type": 1,
     "relationships": 1,
     "blocks_obj": 1,
+    "creator_ids": 1,
 }
 
 
@@ -46,6 +51,54 @@ def _incoming_relationships_query(document: dict) -> dict:
     return {"relationships": {"$elemMatch": {"$or": alternatives}}}
 
 
+def _get_user_elements(documents: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Return a node for each creator of the given items, and edges linking them to
+    the items they created.
+
+    Inventory items are shared across the deployment, so are not linked to whoever
+    happened to register them.
+
+    """
+    owned_documents = [d for d in documents if d["type"] not in INVENTORY_TYPES]
+    creator_ids = {_id for d in owned_documents for _id in d.get("creator_ids") or []}
+    if not creator_ids:
+        return [], []
+
+    users = {
+        user["_id"]: user
+        for user in flask_mongo.db.users.find(
+            {"_id": {"$in": list(creator_ids)}}, {"display_name": 1, "gravatar_hash": 1}
+        )
+    }
+
+    nodes = [
+        {
+            "data": {
+                "id": f"User: {_id}",
+                "name": user.get("display_name") or "Unnamed user",
+                "type": "users",
+                "gravatar_hash": user.get("gravatar_hash"),
+            }
+        }
+        for _id, user in users.items()
+    ]
+    edges = [
+        {
+            "data": {
+                "id": f"User: {_id}->{document['item_id']}",
+                "source": f"User: {_id}",
+                "target": document["item_id"],
+                "type": "creator",
+                "value": 1,
+            }
+        }
+        for document in owned_documents
+        for _id in dict.fromkeys(document.get("creator_ids") or [])
+        if _id in users
+    ]
+    return nodes, edges
+
+
 @GRAPHS.before_request
 @active_users_or_get_only
 def _(): ...
@@ -64,6 +117,7 @@ def get_graph_cy_format(
         "hide_collections", default=True, type=lambda v: v.lower() == "true"
     )
     max_depth = request.args.get("max_depth", default=1, type=int)
+    show_users = request.args.get("show_users", default=False, type=lambda v: v.lower() == "true")
 
     if item_id is None:
         if collection_id is not None:
@@ -318,5 +372,14 @@ def get_graph_cy_format(
         or node["data"]["id"] in whitelist
         or node["data"]["id"].startswith("Collection:")
     ]
+
+    # Users are added last, so that they do not count as connections in the filter above.
+    if show_users:
+        drawn_ids = {node["data"]["id"] for node in nodes}
+        user_nodes, user_edges = _get_user_elements(
+            [document for document in all_documents if document["item_id"] in drawn_ids]
+        )
+        nodes.extend(user_nodes)
+        edges.extend(user_edges)
 
     return (jsonify(status="success", nodes=nodes, edges=edges), 200)

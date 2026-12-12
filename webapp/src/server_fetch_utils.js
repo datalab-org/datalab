@@ -1300,6 +1300,8 @@ export async function addRemoteFileToSample(file_entry, item_id) {
  * @param {number} options.max_depth - Maximum depth for related items (default: 1)
  * @param {boolean} options.show_collections - Include collections as nodes linked to their
  *   items (default: false; ignored when filtering by collection)
+ * @param {boolean} options.show_users - Include the creators of items as nodes linked to
+ *   the items (default: false)
  * @returns {Promise<Object>} Returns graph data ({ nodes, edges })
  */
 export async function getItemGraph({
@@ -1307,6 +1309,7 @@ export async function getItemGraph({
   collection_id = null,
   max_depth = 1,
   show_collections = false,
+  show_users = false,
 } = {}) {
   // Short-circuit and do not send request if user is not logged in
   if (!(await waitForUserAuth())) return;
@@ -1325,6 +1328,9 @@ export async function getItemGraph({
   }
   if (show_collections) {
     params.append("hide_collections", "false");
+  }
+  if (show_users) {
+    params.append("show_users", "true");
   }
   if (params.toString()) {
     url = url + "?" + params.toString();
