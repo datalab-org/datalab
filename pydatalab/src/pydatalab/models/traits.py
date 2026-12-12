@@ -171,7 +171,7 @@ class HasSynthesisInfo(BaseModel):
         from pydatalab.models import constituent_item_types
         from pydatalab.models.relationships import RelationshipType, TypedRelationship
 
-        constituents_set = set()
+        matched_relationships: set[int] = set()
         if self.synthesis_constituents is not None:
             # Index by refcode *and* item_id so a stored relationship carrying an
             # item_id still matches a refcode-enriched constituent (and vice-versa).
@@ -191,9 +191,13 @@ class HasSynthesisInfo(BaseModel):
                 refcode = constituent.item.refcode
                 item_id = constituent.item.item_id
 
-                relationship = existing_parent_relationships.get(
-                    refcode
-                ) or existing_parent_relationships.get(item_id)
+                relationship = existing_parent_relationships.get(refcode)
+                if relationship is None:
+                    # Only match on `item_id` if either side has no refcode: with two
+                    # different refcodes, it is another item that has reused the ID.
+                    candidate = existing_parent_relationships.get(item_id)
+                    if candidate is not None and not (candidate.refcode and refcode):
+                        relationship = candidate
                 if relationship is None:
                     relationship = TypedRelationship(
                         relation=RelationshipType.PARENT,
@@ -204,9 +208,10 @@ class HasSynthesisInfo(BaseModel):
                     )
                     self.relationships.append(relationship)
                 else:
-                    # Back-fill any identifier missing from the stored relationship
+                    # Back-fill a missing refcode, and refresh the stored copy of the
+                    # (mutable) `item_id`
                     relationship.refcode = relationship.refcode or refcode
-                    relationship.item_id = relationship.item_id or item_id
+                    relationship.item_id = item_id or relationship.item_id
 
                 # Register the relationship's identifiers in the index so a later
                 # constituent referencing the same entry matches it rather than
@@ -215,8 +220,9 @@ class HasSynthesisInfo(BaseModel):
                     if identifier:
                         existing_parent_relationships[identifier] = relationship
 
-                # Accumulate all constituent IDs in a set to filter those that have been deleted
-                constituents_set.update(i for i in (refcode, item_id) if i)
+                # Keep track of the relationships that still have a constituent, to filter
+                # out those that have been deleted
+                matched_relationships.add(id(relationship))
 
         # Finally, filter out any parent relationships with item that were removed
         # from the synthesis constituents. The set of constituent-capable types is
@@ -226,8 +232,7 @@ class HasSynthesisInfo(BaseModel):
             rel
             for rel in self.relationships
             if not (
-                rel.refcode not in constituents_set
-                and rel.item_id not in constituents_set
+                id(rel) not in matched_relationships
                 and rel.relation == RelationshipType.PARENT
                 and rel.type in removable_types
             )

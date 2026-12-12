@@ -13,6 +13,7 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound, NotImplemented
 from pydatalab.apps import BLOCK_TYPES, is_block_type_available
 from pydatalab.blocks import store
 from pydatalab.blocks.base import DataBlock
+from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
 from pydatalab.login import get_by_id
 from pydatalab.models.tasks import BlockProcessingTaskSpec, Task, TaskStage, TaskStatus, TaskType
@@ -380,16 +381,30 @@ def update_block():
             f"Invalid block type {block_type!r}, must be one of {BLOCK_TYPES.keys()}"
         )
 
-    item_id = block_data.get("item_id")
-    if not item_id:
-        raise BadRequest(f"Invalid or missing item_id: {item_id}")
+    # The `item_id` stored inside a block payload is a copy taken when the block
+    # was created, so it is stale if the item's ID has since changed. Prefer the
+    # parent identifier given at the top level of the request (`refcode`, then
+    # `item_id`), falling back to the payload's copy for older clients.
+    if refcode := request_json.get("refcode"):
+        if len(refcode.split(":")) != 2:
+            refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
+        parent_match = {"refcode": refcode}
+    elif item_id := request_json.get("item_id") or block_data.get("item_id"):
+        parent_match = {"item_id": item_id}
+    else:
+        raise BadRequest("Invalid or missing item_id or refcode")
 
     item = flask_mongo.db.items.find_one(
-        {"item_id": item_id, **get_default_permissions(user_only=False)},
-        projection={f"blocks_obj.{block_data['block_id']}": 1},
+        {**parent_match, **get_default_permissions(user_only=False)},
+        projection={"item_id": 1, f"blocks_obj.{block_data['block_id']}": 1},
     )
     if not item:
-        raise NotFound(f"Item with item_id {item_id} not found or not accessible")
+        raise NotFound(f"Item {parent_match} not found or not accessible")
+
+    # Re-point the payload at the item's current ID, so that the block (and any
+    # plugin code that reads `self.data["item_id"]`) sees the current ID, and so
+    # the stored copy is refreshed when the block is saved.
+    block_data["item_id"] = item["item_id"]
 
     # `blocks_obj` holds a reference for separated blocks, so the stored payload
     # has to be resolved before it can restore server-authoritative fields.
@@ -402,8 +417,6 @@ def update_block():
         )
 
     block = BLOCK_TYPES[block_type].from_web(block_data, stored_data=stored_data)
-
-    from pydatalab.config import CONFIG
 
     use_async = block_type in CONFIG.ASYNC_BLOCK_TYPES or getattr(
         BLOCK_TYPES[block_type], "_prefers_async", False
