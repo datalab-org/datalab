@@ -20,6 +20,7 @@
     </div>
     <ItemGraph
       v-model:show-collections="showCollections"
+      v-model:show-users="showUsers"
       :graph-data="graphData"
       :default-show-labels="false"
     />
@@ -41,10 +42,15 @@ export default {
       graphData: null,
       isLoading: true,
       showCollections: false,
+      showUsers: false,
+      latestRequest: 0,
     };
   },
   watch: {
     showCollections() {
+      this.loadGraph();
+    },
+    showUsers() {
       this.loadGraph();
     },
   },
@@ -54,12 +60,14 @@ export default {
   methods: {
     loadGraph() {
       this.isLoading = true;
-      getItemGraph({ show_collections: this.showCollections })
+      // Options can be changed while a request is in flight; only use the latest response.
+      const thisRequest = ++this.latestRequest;
+      getItemGraph({ show_collections: this.showCollections, show_users: this.showUsers })
         .then((graphData) => {
-          this.graphData = graphData;
+          if (thisRequest === this.latestRequest) this.graphData = graphData;
         })
         .finally(() => {
-          this.isLoading = false;
+          if (thisRequest === this.latestRequest) this.isLoading = false;
         });
     },
   },

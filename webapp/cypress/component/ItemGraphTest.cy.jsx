@@ -77,6 +77,7 @@ const mountGraph = (graphData, opts = {}) => {
       graphData,
       showOptions: opts.showOptions ?? false,
       defaultGraphStyle: opts.defaultGraphStyle ?? "elk-stress",
+      ...opts.props,
     },
     global: {
       plugins: [store],
@@ -185,6 +186,90 @@ describe("ItemGraph", () => {
       // cytoscape silently drops edges with missing source/target
       expect(cyInstance.nodes().length).to.equal(1);
       expect(cyInstance.edges().length).to.equal(0);
+    });
+  });
+
+  describe("users", () => {
+    const graphWithUsers = {
+      nodes: [
+        { data: { id: "SAMPLE1", name: "Sample A", type: "samples", special: false } },
+        { data: { id: "SAMPLE2", name: "Sample B", type: "samples", special: false } },
+        { data: { id: "User: 1", name: "Ada", type: "users", gravatar_hash: "abc123" } },
+        { data: { id: "User: 2", name: "Bo", type: "users", gravatar_hash: null } },
+      ],
+      edges: [
+        {
+          data: {
+            id: "User: 1->SAMPLE1",
+            source: "User: 1",
+            target: "SAMPLE1",
+            type: "creator",
+          },
+        },
+        {
+          data: {
+            id: "User: 2->SAMPLE2",
+            source: "User: 2",
+            target: "SAMPLE2",
+            type: "creator",
+          },
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      cy.intercept("GET", "https://www.gravatar.com/**", {
+        headers: { "content-type": "image/svg+xml", "access-control-allow-origin": "*" },
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"/>',
+      }).as("gravatar");
+    });
+
+    it("draws users as named avatars, even when items are not labelled", () => {
+      mountGraph(graphWithUsers, { props: { defaultShowLabels: false } });
+      cy.wait("@gravatar").its("request.url").should("include", "/avatar/abc123?");
+      getCyInstance().then((cyInstance) => {
+        const ada = cyInstance.getElementById("User: 1");
+        expect(ada.style("label")).to.equal("Ada");
+        expect(ada.style("background-image")).to.include("/avatar/abc123?");
+        // Without a hash there is no image, only a named circle
+        const bo = cyInstance.getElementById("User: 2");
+        expect(bo.style("label")).to.equal("Bo");
+        expect(bo.style("background-image")).to.equal("none");
+        expect(cyInstance.getElementById("SAMPLE1").style("label")).to.equal("");
+      });
+    });
+
+    it("highlights a user's items when clicked, rather than opening a page", () => {
+      mountGraph(graphWithUsers);
+      cy.window().then((win) => cy.stub(win, "open").as("open"));
+      getCyInstance().then((cyInstance) => {
+        const dimmed = () => cyInstance.nodes(".dimmed").map((n) => n.id());
+        cyInstance.getElementById("User: 1").emit("click");
+        expect(dimmed()).to.have.members(["SAMPLE2", "User: 2"]);
+        cyInstance.getElementById("User: 2").emit("click");
+        expect(dimmed()).to.have.members(["SAMPLE1", "User: 1"]);
+        cyInstance.emit("click");
+        expect(dimmed()).to.have.length(0);
+      });
+      cy.get("@open").should("not.have.been.called");
+    });
+
+    it("only offers the toggle when the parent handles it", () => {
+      mountGraph(graphWithUsers, { showOptions: true });
+      cy.contains("configure").click();
+      cy.get("#show-labels").should("exist");
+      cy.get("#show-users").should("not.exist");
+    });
+
+    it("emits the toggle's new state", () => {
+      const onUpdate = cy.stub().as("update");
+      mountGraph(graphWithUsers, {
+        showOptions: true,
+        props: { showUsers: false, "onUpdate:showUsers": onUpdate },
+      });
+      cy.contains("configure").click();
+      cy.get("#show-users").should("not.be.checked").check();
+      cy.get("@update").should("have.been.calledOnceWith", true);
     });
   });
 

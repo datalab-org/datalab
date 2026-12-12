@@ -128,6 +128,16 @@
         />
         <label class="form-check-label" for="show-collections"> show collections </label>
       </div>
+      <div v-if="showUsers !== null" class="form-group form-check mt-3">
+        <input
+          id="show-users"
+          :checked="showUsers"
+          class="form-check-input"
+          type="checkbox"
+          @change="$emit('update:showUsers', $event.target.checked)"
+        />
+        <label class="form-check-label" for="show-users"> show users </label>
+      </div>
     </div>
   </div>
   <div id="cy" ref="cyContainer" v-bind="$attrs" :data-layout-running="layoutIsRunning" />
@@ -136,7 +146,7 @@
 <script>
 import ItemSelect from "@/components/ItemSelect.vue";
 import CollectionSelect from "@/components/CollectionSelect.vue";
-import { itemTypes, HIDE_COLLECTIONS } from "@/resources.js";
+import { itemTypes, HIDE_COLLECTIONS, GRAVATAR_STYLE } from "@/resources.js";
 import cytoscape from "cytoscape";
 import cola from "cytoscape-cola";
 import elk from "cytoscape-elk";
@@ -236,8 +246,13 @@ export default {
       type: Boolean,
       default: null,
     },
+    // As for `showCollections`, but for the users that created the items.
+    showUsers: {
+      type: Boolean,
+      default: null,
+    },
   },
-  emits: ["update:showCollections"],
+  emits: ["update:showCollections", "update:showUsers"],
   data() {
     return {
       graphStyle: this.defaultGraphStyle,
@@ -395,6 +410,24 @@ export default {
           ? []
           : [{ selector: "node.hovered[name]", style: { label: "data(name)" } }]),
         {
+          // Users are always named, whether or not items are labelled.
+          selector: 'node[type = "users"]',
+          style: {
+            label: "data(name)",
+            width: 64,
+            height: 64,
+            "font-size": 22,
+            "text-valign": "bottom",
+            "text-margin-y": 4,
+            "background-color": "#f0f0f0",
+            "border-width": 3,
+          },
+        },
+        {
+          selector: 'node[type = "users"][avatar]',
+          style: { "background-image": "data(avatar)", "background-fit": "cover" },
+        },
+        {
           // Undirected straight lines: haystack edges are the cheapest to draw.
           selector: "edge",
           style: {
@@ -409,7 +442,23 @@ export default {
           selector: "edge:loop",
           style: { "curve-style": "bezier" },
         },
+        {
+          selector: 'edge[type = "creator"]',
+          style: { width: 1, "line-color": "#aaa", "line-style": "dashed", opacity: 0.6 },
+        },
+        {
+          selector: ".dimmed",
+          style: { opacity: 0.15 },
+        },
       ];
+    },
+    /** Dim everything except the given user and the items they created. */
+    highlightUser(userNode) {
+      this.clearHighlight();
+      this.cy.elements().not(userNode.closedNeighborhood()).addClass("dimmed");
+    },
+    clearHighlight() {
+      this.cy.elements().removeClass("dimmed");
     },
     generateCyNetworkPlot() {
       if (!this.graphData) {
@@ -432,6 +481,16 @@ export default {
       if (!this.includeBlocks) {
         nodes = nodes.filter((n) => n.data.type !== "blocks");
       }
+      nodes = nodes.map((n) =>
+        n.data.type === "users" && n.data.gravatar_hash
+          ? {
+              data: {
+                ...n.data,
+                avatar: `https://www.gravatar.com/avatar/${n.data.gravatar_hash}?d=${GRAVATAR_STYLE}&s=128`,
+              },
+            }
+          : n,
+      );
       const nodeIds = new Set(nodes.map((n) => n.data.id));
       // also drops any edges to filtered-out block nodes
       const validEdges = (this.graphData.edges || []).filter(
@@ -483,9 +542,15 @@ export default {
       this.cy.on("tapdragover", "node", (evt) => evt.target.addClass("hovered"));
       this.cy.on("tapdragout", "node", (evt) => evt.target.removeClass("hovered"));
 
-      this.cy.on("click", "node", function (evt) {
-        var node = evt.target;
-        if (node.data("type") == "collections") {
+      this.cy.on("click", (evt) => {
+        if (evt.target === this.cy) this.clearHighlight();
+      });
+
+      this.cy.on("click", "node", (evt) => {
+        const node = evt.target;
+        if (node.data("type") == "users") {
+          this.highlightUser(node);
+        } else if (node.data("type") == "collections") {
           window.open(`/collections/${node.data("id").replace("Collection: ", "")}`, "_blank");
         } else if (node.data("type") == "blocks") {
           window.open(`/edit/${node.data("parent_item_id")}`, "_blank");

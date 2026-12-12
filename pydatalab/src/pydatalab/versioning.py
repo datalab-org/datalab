@@ -42,6 +42,9 @@ def apply_protected_fields(restored_data: dict, current_item: dict) -> dict:
     """
     protected_fields = [
         "refcode",
+        # `item_id` is a mutable label rather than an identity, but restoring an old
+        # one could collide with an item that has since taken it (unique index).
+        "item_id",
         "_id",
         "immutable_id",
         "creator_ids",
