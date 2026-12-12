@@ -1,5 +1,6 @@
 import store from "@/store/index.js";
 import SampleGraphExportModal from "@/components/SampleGraphExportModal.vue";
+import { DialogService } from "@/services/DialogService";
 
 const blockNode = (id, blocktype, parent) => ({
   data: { id, name: blocktype, type: "blocks", shape: "rectangle", parent_item_id: parent },
@@ -51,6 +52,44 @@ describe("SampleGraphExportModal", () => {
     cy.get("#sample-blockid123").should("not.exist");
     cy.get("#sample-blockid789").should("not.exist");
     cy.contains("button", "Export Selected (1)").should("not.be.disabled");
+  });
+
+  describe("when the export is refused", () => {
+    const refuse = (message) =>
+      cy
+        .intercept("POST", "**/items/SAMPLE1/export", {
+          statusCode: 404,
+          body: { status: "error", message },
+        })
+        .as("refusedExport");
+
+    beforeEach(() => {
+      cy.stub(DialogService, "error").as("errorDialog");
+    });
+
+    it("shows the server's message in one dialog", () => {
+      const message =
+        'Some related items were not found, or you do not have access to them: "SM1".';
+      refuse(message);
+      cy.contains("button", "Export Selected (1)").click();
+      cy.wait("@refusedExport");
+
+      cy.get("@errorDialog").should("have.been.calledOnce");
+      cy.get("@errorDialog").its("firstCall.args.0.message").should("equal", message);
+      // The modal stays open, so the user can retry
+      cy.contains("button", "Export Selected (1)").should("not.be.disabled");
+    });
+
+    it("shows the server's message in one dialog when exporting only this item", () => {
+      const message = 'Item "SAMPLE1" was not found, or you do not have access to it.';
+      refuse(message);
+      cy.get("#export-only-this").check();
+      cy.contains("button", "Export Item").click();
+      cy.wait("@refusedExport");
+
+      cy.get("@errorDialog").should("have.been.calledOnce");
+      cy.get("@errorDialog").its("firstCall.args.0.message").should("equal", message);
+    });
   });
 
   it("only sends item IDs as related items", () => {

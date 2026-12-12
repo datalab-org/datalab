@@ -68,9 +68,10 @@ export default {
       } catch (error) {
         console.error("Export failed:", error);
         this.isExporting = false;
+        // The server's message comes as a plain string rather than an Error
         DialogService.error({
           title: "Export Failed",
-          message: error.message || "Failed to start the export. Please try again.",
+          message: error?.message || error || "Failed to start the export. Please try again.",
         });
       }
     },

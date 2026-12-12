@@ -551,6 +551,7 @@ def test_item_export_refuses_unreadable_related_items(
     root_id = related_export_items["root"]
     tasks_before = database.tasks.count_documents({})
 
+    private_id = related_export_items["private"]
     for related_item_ids in (
         [related_export_items["private"]],
         # One readable and one unreadable item is still refused as a whole
@@ -558,11 +559,28 @@ def test_item_export_refuses_unreadable_related_items(
     ):
         response = _export_related(another_client, root_id, related_item_ids)
         assert response.status_code == 404
-        assert response.json["message"] == "Item not found"
+        # Only the unreadable item is named
+        assert response.json["message"] == (
+            f'Some related items were not found, or you do not have access to them: "{private_id}".'
+        )
 
     # Nothing was queued or recorded for the refused exports
     assert not mock_scheduler.add_job.called
     assert database.tasks.count_documents({}) == tasks_before
+
+
+def test_item_export_names_only_the_first_few_refused_related_items(
+    another_client, related_export_items, mock_scheduler
+):
+    # The message names the first five
+    missing_ids = [f"export_related_missing_{i}" for i in range(8)]
+    response = _export_related(another_client, related_export_items["root"], missing_ids)
+
+    assert response.status_code == 404
+    message = response.json["message"]
+    named = ", ".join(f'"{id_}"' for id_ in missing_ids[:5])
+    assert message.endswith(f"{named} and 3 more.")
+    assert all(f'"{id_}"' not in message for id_ in missing_ids[5:])
 
 
 def test_item_export_unreadable_and_missing_related_items_look_the_same(
@@ -570,14 +588,28 @@ def test_item_export_unreadable_and_missing_related_items_look_the_same(
 ):
     root_id = related_export_items["root"]
 
-    private = _export_related(another_client, root_id, [related_export_items["private"]])
-    missing = _export_related(another_client, root_id, ["export_related_does_not_exist"])
-    missing_root = _export_related(
-        another_client, "export_root_does_not_exist", [related_export_items["shared"]]
-    )
+    private_id = related_export_items["private"]
+    missing_id = "export_related_does_not_exist"
 
-    assert private.status_code == missing.status_code == missing_root.status_code == 404
-    assert private.json == missing.json == missing_root.json
+    private = _export_related(another_client, root_id, [private_id])
+    missing = _export_related(another_client, root_id, [missing_id])
+    assert private.status_code == missing.status_code == 404
+
+    # The responses differ only in the ID that was asked for
+    assert private_id in private.json["message"]
+    assert private.json["message"].replace(private_id, missing_id) == missing.json["message"]
+    assert private.json["status"] == missing.json["status"] == "error"
+    assert private.json.keys() == missing.json.keys()
+
+    # The same goes for the root item
+    private_root = _export_related(another_client, private_id, [related_export_items["shared"]])
+    missing_root = _export_related(another_client, missing_id, [related_export_items["shared"]])
+    assert private_root.status_code == missing_root.status_code == 404
+    assert private_id in private_root.json["message"]
+    assert (
+        private_root.json["message"].replace(private_id, missing_id) == missing_root.json["message"]
+    )
+    assert private_root.json.keys() == missing_root.json.keys()
 
 
 def test_item_export_allows_related_items_shared_with_a_group(
@@ -729,6 +761,7 @@ def test_item_export_refuses_inventory_of_another_group(
 
     response = _export_related(client, sample_id, [material_id])
     assert response.status_code == 404
+    assert material_id in response.json["message"]
     assert not mock_scheduler.add_job.called
 
     # The item can still be exported, with whatever the export modal offers alongside it
