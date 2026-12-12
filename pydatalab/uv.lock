@@ -466,7 +466,7 @@ requires-dist = [
     { name = "bokeh", specifier = "~=2.4,<3.0" },
     { name = "datalab-server", extras = ["apps", "server"], marker = "extra == 'all'" },
     { name = "deepdiff", specifier = ">=8.1,<10.0" },
-    { name = "flask", marker = "extra == 'server'", specifier = "~=3.0" },
+    { name = "flask", marker = "extra == 'server'", specifier = "~=3.1" },
     { name = "flask-compress", marker = "extra == 'server'", specifier = "~=1.15" },
     { name = "flask-cors", marker = "extra == 'server'", specifier = "~=6.0" },
     { name = "flask-dance", marker = "extra == 'server'", specifier = "~=7.1" },

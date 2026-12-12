@@ -109,7 +109,7 @@ The process may look something like the following:
       args:
         - WEB_CONCURRENCY=16  # increase number of web workers to 16
     env_file:
-      - path: ./datalab/pydatalab/.env
+      - path: ./datalab-api.env  # outside the ./datalab build context
         required: false
     depends_on:
       - database
@@ -129,6 +129,11 @@ The API `.env` file is supplied when the container starts and is deliberately ex
 Docker image. Custom Compose files based on an older version must add an `env_file` entry (or
 equivalent explicit environment values) instead of relying on configuration baked into the image.
 When using `docker run` directly, pass the same values with `--env-file` or `-e`.
+
+!!! warning "Keep private files out of Docker builds"
+    Keep secrets, private keys, backups, and confidential data out of `pydatalab/`, `webapp/`,
+    and `pydatalab/plugins/`. Plugin code can stay in `pydatalab/plugins/`.
+    Store private files outside the checkout and pass settings to the container at startup.
 
 After this process is complete, the containers can be built and launched with
 the familiar commands, with one extra argument pointing to the new
@@ -186,6 +191,52 @@ docker compose --file docker-compose.prod.yml --profile prod build
 docker compose --file docker-compose.prod.yml --profile prod up
 ```
 
+## Plugin-provided standalone services
+
+Install the tool plugin in the datalab API to register the provider. Run the
+standalone service separately, following the plugin's deployment guide.
+
+For Hello standalone, route `/datalab-login` and `/datalab-callback` directly
+to the service, enforce a 2 KiB request-body limit at the proxy, and
+health-check `/healthz`. The tool public URL and both datalab API URLs require
+TLS outside loopback development. The example's
+[installation guide](https://github.com/Matgenix/datalab-standalone-tool-plugin-example/blob/main/INSTALL.md)
+lists the settings for both processes.
+
+For each standalone service:
+
+1. Review and pin both the provider package and service artifact.
+2. Use HTTPS and dedicated service credentials in production. Loopback HTTP is
+   available for local development. For a trusted, temporary preview,
+   `PYDATALAB_TOOLS__ALLOW_INSECURE_HTTP=true` lets the datalab API accept
+   non-loopback HTTP launch and service callback URLs. Jupyter supports this
+   preview mode. The Hello standalone example still requires HTTPS outside
+   loopback. A browser handoff over HTTP can expose credentials and user data.
+   Keep the service away from the datalab database, server secrets, and
+   unrelated deployment networks.
+3. Define health checks, backups, storage and retention, resource limits, and
+   upgrade and rollback procedures.
+4. Identify privileged host resources, such as the Docker socket, and expose
+   them only to reviewed immutable code.
+5. Disable request-body logging and logging of `Authorization`, cookies,
+   `DATALAB-API-KEY`, `DATALAB-EXISTING-TOOL-TOKEN`, launch codes, authorization
+   codes, selection codes, PKCE verifiers, and redirect `Location` values
+   containing fragments. Verify this through the production proxy.
+
+For tools that use browser authorization, route the datalab authorization
+page and service callback through their respective proxy prefixes. Serve both
+fragment-clearing pages directly. Browsers can preserve fragments across
+canonical-host or path redirects.
+Deploy matching reviewed versions of datalab core, the provider, and the
+standalone service. Use the [standalone tool tutorial](plugin-development/standalone-tool-plugin.md)
+for the authorization code exchange.
+
+The plugin repository is the source of truth for service-specific settings,
+artifacts, Compose overlays, and security limitations. For example,
+[`datalab-jupyter` installation](https://github.com/Matgenix/datalab-jupyter/blob/main/INSTALL.md)
+documents its managed and external JupyterHub deployment. A normal datalab
+deployment creates none of its Hub, network, volume, or Docker-socket resources
+unless an administrator explicitly includes them.
 
 ## General server administration
 
