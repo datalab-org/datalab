@@ -33,6 +33,15 @@ The block system exposes several API endpoints:
 - `/update-block/`: Update an existing block's state
 - `/delete-block/`: Remove a block from an item
 
+When calling `/update-block/`, the parent item should be identified at the top level
+of the request body, by `refcode` (preferred) or `item_id`, alongside `block_data`.
+An item's `item_id` can change, so the copy of it stored inside a block payload
+(`block_data["item_id"]`) may be stale; it is only used when neither top-level
+identifier is given, for backwards-compatibility.
+The server overwrites `self.data["item_id"]` with the item's current ID before the
+block is processed, so block code may rely on it during a request, but it should not
+be stored elsewhere as a long-lived reference to the item.
+
 ## Creating a new block
 
 To create a new block type:

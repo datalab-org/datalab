@@ -1219,6 +1219,11 @@ def get_item_data(
     # the legacy `blocks_obj` shape (the item read above was already permission-filtered).
     if doc.get("blocks_obj"):
         doc["blocks_obj"] = block_store.load_blocks_obj(doc)
+        # A block's stored copy of its parent's ID is stale if the item's ID has
+        # changed since the block was last saved; always serve the current one.
+        for block_data in doc["blocks_obj"].values():
+            if isinstance(block_data, dict):
+                block_data["item_id"] = doc["item_id"]
 
     try:
         doc = entry_reference_lookup(doc)
@@ -1249,14 +1254,17 @@ def get_item_data(
 
     # find any documents with relationships that mention this document,
     # that the user also has permission to see
+    legacy_item_id_match = {"item_id": doc.item_id, "refcode": None}
     relationships_query_results = flask_mongo.db.items.find(
         filter={
             "$and": [
                 {
                     "$or": [
-                        {"relationships.item_id": doc.item_id},
                         {"relationships.refcode": doc.refcode},
                         {"relationships.immutable_id": doc.immutable_id},
+                        # Only trust `item_id` for legacy relationships without a refcode:
+                        # a stored `item_id` may be stale, or now belong to another item.
+                        {"relationships": {"$elemMatch": legacy_item_id_match}},
                     ]
                 },
                 get_default_permissions(user_only=False),
@@ -1268,8 +1276,9 @@ def get_item_data(
             "relationships": {
                 "$elemMatch": {
                     "$or": [
-                        {"item_id": doc.item_id},
                         {"refcode": doc.refcode},
+                        {"immutable_id": doc.immutable_id},
+                        legacy_item_id_match,
                     ],
                 },
             },
@@ -1289,9 +1298,24 @@ def get_item_data(
     # loop over and aggregate all 'inner' relationships presented by this item
     inlined_relationships: dict[RelationshipType, set] = {}
     if doc.relationships is not None:
+        # The `item_id` stored in a relationship is a copy that is stale if the
+        # related item's ID has changed, so look up the current one by refcode.
+        related_refcodes = [d.refcode for d in doc.relationships if d.refcode]
+        current_item_ids: dict[str, str] = {}
+        if related_refcodes:
+            current_item_ids = {
+                related["refcode"]: related["item_id"]
+                for related in flask_mongo.db.items.find(
+                    {
+                        "refcode": {"$in": related_refcodes},
+                        **get_default_permissions(user_only=False),
+                    },
+                    projection={"refcode": 1, "item_id": 1},
+                )
+            }
         inlined_relationships = {
             relation: {
-                d.item_id or d.refcode or d.immutable_id
+                current_item_ids.get(d.refcode or "") or d.item_id or d.refcode or d.immutable_id
                 for d in doc.relationships
                 if d.relation == relation
             }
@@ -1808,6 +1832,9 @@ def save_item():
             block = BLOCK_TYPES.get(blocktype, BLOCK_TYPES["notsupported"]).from_web(
                 block_data, stored_data=stored_payloads.get(block_id)
             )
+            # Refresh the block's copy of its parent's ID, which is stale if
+            # the item's ID has changed since the block was created.
+            block.data["item_id"] = item["item_id"]
             incoming_blocks[block_id] = block.to_db()
 
             blocks_obj_value = stored_blocks_obj.get(block_id)
