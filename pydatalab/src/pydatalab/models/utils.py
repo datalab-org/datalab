@@ -430,6 +430,8 @@ class Constituent(BaseModel):
     @classmethod
     def coerce_reference(cls, v):
         if isinstance(v, dict):
+            # Copy before popping, so that the caller's data is not modified by validation
+            v = dict(v)
             refcode = v.pop("refcode", None)
             item_id = v.pop("item_id", None)
 
