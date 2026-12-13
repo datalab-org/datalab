@@ -1201,8 +1201,6 @@ def github_logged_in(blueprint, token):
     # Use the read:org scope to check if the user is a member of at least one of the allowed orgs
     if CONFIG.GITHUB_ORG_ALLOW_LIST:
         for org in CONFIG.GITHUB_ORG_ALLOW_LIST:
-            if str(int(org)) == org:
-                org = int(org)
             if blueprint.session.get(f"/orgs/{org}/members/{username}").ok:
                 # If this person has a GH account on the org allow list, activate their account
                 create_account = AccountStatus.ACTIVE
@@ -1211,7 +1209,7 @@ def github_logged_in(blueprint, token):
     elif CONFIG.GITHUB_ORG_ALLOW_LIST is None:
         create_account = True
 
-    if CONFIG.AUTO_ACTIVATE_ACCOUNTS:
+    if create_account and CONFIG.AUTO_ACTIVATE_ACCOUNTS:
         create_account = AccountStatus.ACTIVE
 
     find_create_or_modify_user(
@@ -1246,13 +1244,17 @@ def google_logged_in(blueprint, token):
     google_info = resp.json()
     google_user_id = str(google_info["id"])
     email = str(google_info.get("email", google_user_id))
+    email_verified = google_info.get("verified_email") is True
     name = str(google_info.get("name", email))
 
     # The domain allow list only applies to registration of new accounts; existing users
     # can always log in, and `find_create_or_modify_user` will refuse to make new accounts
     # when `create_account` is False
     create_account: bool | AccountStatus = False
-    if _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST):
+    # An unverified email does not prove membership of an allowed domain
+    if CONFIG.EMAIL_DOMAIN_ALLOW_LIST is None or (
+        email_verified and _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST)
+    ):
         create_account = AccountStatus.UNVERIFIED
         if CONFIG.AUTO_ACTIVATE_ACCOUNTS:
             create_account = AccountStatus.ACTIVE
