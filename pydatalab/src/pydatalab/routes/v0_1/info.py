@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     field_validator,
 )
+from werkzeug.exceptions import NotFound
 
 from pydatalab import __version__
 from pydatalab.apps import BLOCK_TYPES, is_block_type_available
@@ -293,9 +294,7 @@ def list_supported_types():
 def get_schema_type(item_type):
     """Returns the schema of the given type."""
     if item_type not in ITEM_SCHEMAS:
-        return jsonify(
-            {"status": "error", "detail": f"Item type {item_type} not found for this deployment"}
-        ), 404
+        raise NotFound(f"Item type {item_type} not found for this deployment")
 
     return jsonify(
         JSONAPIResponse[dict[str, Any]](

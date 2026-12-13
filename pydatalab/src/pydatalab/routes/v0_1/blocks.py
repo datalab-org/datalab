@@ -255,13 +255,7 @@ def add_data_block():
         {"item_id": item_id, **get_default_permissions(user_only=True)}, {"_id": 1, "type": 1}
     )
     if not item:
-        return (
-            jsonify(
-                status="error",
-                message=f"Update failed. {item_id=} is probably incorrect.",
-            ),
-            400,
-        )
+        raise BadRequest(f"Update failed. {item_id=} is probably incorrect.")
 
     item_type = item.get("type")
     if not is_block_type_available(block_type, item_type):
@@ -295,13 +289,7 @@ def add_data_block():
 
     if result.modified_count < 1:
         store.delete_block_document(block_immutable_id)
-        return (
-            jsonify(
-                status="error",
-                message=f"Update failed. {item_id=} is probably incorrect.",
-            ),
-            400,
-        )
+        raise BadRequest(f"Update failed. {item_id=} is probably incorrect.")
 
     # get the new display_order:
     display_order_result = flask_mongo.db.items.find_one(
@@ -524,15 +512,7 @@ def delete_block():
         doc_before is not None and block_id in (doc_before.get("display_order") or [])
     )
     if not block_was_present:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"Update failed. The item_id probably incorrect: {item_id}",
-                }
-            ),
-            400,
-        )
+        raise BadRequest(f"Update failed. The item_id probably incorrect: {item_id}")
 
     if store.is_block_reference(stored_blocks_obj_value):
         store.delete_block_document(stored_blocks_obj_value["immutable_id"])
@@ -548,7 +528,7 @@ def get_block_task_status(task_id: str):
     task = flask_mongo.db.tasks.find_one({"task_id": task_id, "type": TaskType.BLOCK_PROCESSING})
 
     if not task:
-        return jsonify({"status": "error", "message": "Task not found"}), 404
+        raise NotFound("Task not found")
 
     response = {
         "status": task["status"],

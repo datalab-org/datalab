@@ -12,7 +12,15 @@ from flask import Blueprint, jsonify, redirect, request
 from flask_login import current_user
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, InternalServerError, NotFound
+from werkzeug.exceptions import (
+    BadRequest,
+    Conflict,
+    Forbidden,
+    InternalServerError,
+    NotFound,
+    NotImplemented,
+    Unauthorized,
+)
 
 from pydatalab.apps import BLOCK_TYPES, is_block_type_available
 from pydatalab.blocks import store as block_store
@@ -102,7 +110,9 @@ def get_items(
     # handle sorting
     # get items (paginated)
     # resolve references to other entries (blocks, collections, + others)
-    raise NotImplementedError("get_items endpoint is not yet implemented.")
+    raise NotImplemented(  # noqa: F901
+        "get_items endpoint is not yet implemented."
+    )
 
 
 def _get_summary(
@@ -899,13 +909,7 @@ def _process_item_permissions(
     )
 
     if not current_item:
-        return (
-            {
-                "status": "error",
-                "message": f"No valid item found with the given {refcode=}.",
-            },
-            401,
-        )
+        raise NotFound(f"No valid item found with the given {refcode=}.")
 
     current_creator_ids = current_item.get("creator_ids", [])
     current_group_ids = current_item.get("group_ids", [])
@@ -917,7 +921,7 @@ def _process_item_permissions(
         creators_requested = True
         new_creators = request_json["creators"]
         if not isinstance(new_creators, list):
-            raise RuntimeError("Invalid creators list provided in request.")
+            raise BadRequest("Invalid creators list provided in request.")
 
         creator_ids = [
             ObjectId(creator.get("immutable_id", None))
@@ -929,7 +933,7 @@ def _process_item_permissions(
         groups_requested = True
         new_groups = request_json["groups"]
         if not isinstance(new_groups, list):
-            raise RuntimeError("Invalid groups list provided in request.")
+            raise BadRequest("Invalid groups list provided in request.")
 
         group_ids = [
             ObjectId(group.get("immutable_id", None))
@@ -1121,15 +1125,12 @@ def issue_physical_token(refcode: str):
 
     try:
         result = flask_mongo.db.api_keys.insert_one(access_document.model_dump())
-        if not result.inserted_id:
-            return jsonify(
-                {"status": "error", "message": "Unknown error generating token for item."}
-            ), 500
     except Exception as e:
         LOGGER.error("Error inserting access token: %s", e)
-        return jsonify(
-            {"status": "error", "message": "Database error generating token for item."}
-        ), 500
+        raise InternalServerError("Database error generating token for item.") from e
+
+    if not result.inserted_id:
+        raise InternalServerError("Unknown error generating token for item.")
 
     return jsonify({"status": "success", "token": token}), 201
 
@@ -1145,15 +1146,7 @@ def delete_sample():
     )
 
     if not item:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"Authorization required to attempt to delete sample with {item_id=} from the database.",
-                }
-            ),
-            401,
-        )
+        raise NotFound(f"No valid item found with {item_id=} and current authorization.")
 
     result = flask_mongo.db.items.delete_one(
         {"item_id": item_id, **get_default_permissions(user_only=True, deleting=True)}
@@ -1279,15 +1272,9 @@ def get_item_data(
             doc["type"],
             error,
         )
-        return (
-            jsonify(
-                status="error",
-                message=(
-                    f"Item {item_id=} is stored in a state that does not validate "
-                    f"against the expected schema for its type {doc['type']}: {error}"
-                ),
-            ),
-            500,
+        raise InternalServerError(
+            f"Item {item_id=} is stored in a state that does not validate "
+            f"against the expected schema for its type {doc['type']}: {error}"
         )
 
     # find any documents with relationships that mention this document,
@@ -1795,7 +1782,10 @@ def save_version(refcode):
         action=None,  # let the function determine the appropriate action (e.g. AGENT_SAVE vs MANUAL_SAVE) based on user-agent
         permission_filter=get_default_permissions(user_only=True),
     )
-    if status_code == 200 and "version" in response:
+    if status_code != 200:
+        raise BadRequest(response["message"])
+
+    if "version" in response:
         if len(refcode.split(":")) != 2:
             full_refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
         else:
@@ -2100,7 +2090,7 @@ def get_access_token_info(refcode: str):
     if access_token and check_access_token(refcode, access_token):
         pass
     elif not (current_user.is_authenticated):
-        return jsonify({"status": "error", "message": "Authentication required."}), 401
+        raise Unauthorized("Authentication required.")
 
     if len(refcode.split(":")) != 2:
         refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"

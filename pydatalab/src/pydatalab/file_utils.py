@@ -590,7 +590,7 @@ def update_uploaded_file(file: FileStorage, file_id: ObjectId, size_bytes: int |
     )
 
     if not updated_file_entry:
-        raise OSError(f"Issue with db update uploaded file {file.name} id {file_id}")
+        raise NotFound(f"No file {str(file_id)!r} found that the current user can edit.")
 
     updated_file_entry = File(**updated_file_entry)
 
@@ -644,10 +644,10 @@ def save_uploaded_file(
         if not flask_mongo.db.items.find_one(
             {"item_id": item_id, **get_default_permissions(user_only=True)}
         ):
-            raise ValueError(f"item_id is invalid: {item_id}")
+            raise NotFound(f"No item {item_id!r} found that the current user can edit.")
 
     if file.filename is None:
-        raise RuntimeError("Filename is missing.")
+        raise BadRequest("Filename is missing.")
 
     filename = secure_filename(file.filename)
     extension = os.path.splitext(filename)[1]
