@@ -162,14 +162,8 @@ def delete_file_from_sample():
         {"$pull": {"file_ObjectIds": file_id}},
     )
     if result.modified_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"Not authorized to perform file removal from sample {item_id=}",
-                output=result.raw_result,
-            ),
-            401,
-        )
+        raise Forbidden(f"Not authorized to perform file removal from sample {item_id=}")
+
     updated_file_entry = pydatalab.mongo.flask_mongo.db.files.find_one_and_update(
         {"_id": file_id},
         {"$pull": {"item_ids": item_id}},

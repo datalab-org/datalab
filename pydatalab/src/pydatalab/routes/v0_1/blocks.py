@@ -255,13 +255,7 @@ def add_data_block():
         {"item_id": item_id, **get_default_permissions(user_only=True)}, {"_id": 1, "type": 1}
     )
     if not item:
-        return (
-            jsonify(
-                status="error",
-                message=f"Update failed. {item_id=} is probably incorrect.",
-            ),
-            400,
-        )
+        raise BadRequest(f"Update failed. {item_id=} is probably incorrect.")
 
     item_type = item.get("type")
     if not is_block_type_available(block_type, item_type):
