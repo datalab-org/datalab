@@ -68,7 +68,8 @@ def upload():
 
     Additional POST parameters are required:
         - `item_id`: the ID of the item to which the file is attached
-        - `replace_file`: the database ID of the file to replace, if any
+        - `replace_file`: the database ID of the file to replace, if any. The file must already
+            be attached to the item, and the user must be able to edit the item.
 
     """
 
@@ -88,7 +89,9 @@ def upload():
     file = request.files[next(iter(request.files))]
     if is_update:
         try:
-            file_information = file_utils.update_uploaded_file(file, ObjectId(replace_file_id))
+            file_information = file_utils.update_uploaded_file(
+                file, ObjectId(replace_file_id), item_id=item_id
+            )
         except file_utils.NotModified:
             return (
                 jsonify(
