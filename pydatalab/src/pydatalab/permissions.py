@@ -96,7 +96,7 @@ def active_users_or_get_only(func):
         ) or request.method in ("OPTIONS",):
             return func(*args, **kwargs)
 
-        return {"error": "Unauthorized"}, 401
+        raise Unauthorized("Unauthorized")
 
     return wrapped_route
 
@@ -120,7 +120,7 @@ def access_token_or_active_users(func):
             if refcode and check_access_token(refcode, access_token):
                 return func(*args, elevate_permissions=True, **kwargs)
             else:
-                return {"error": "Invalid access token"}, 401
+                raise Unauthorized("Invalid access token")
 
         if (
             current_user.is_authenticated
@@ -131,7 +131,7 @@ def access_token_or_active_users(func):
         ) or request.method in ("OPTIONS",):
             return func(*args, elevate_permissions=False, **kwargs)
 
-        return {"error": "Unauthorized"}, 401
+        raise Unauthorized("Unauthorized")
 
     return wrapped_route
 
@@ -149,9 +149,9 @@ def admin_only(func):
             return func(*args, **kwargs)
 
         if not current_user.is_authenticated:
-            return {"error": "Unauthorized"}, 401
+            raise Unauthorized("Unauthorized")
 
-        return {"error": "Insufficient privileges"}, 403
+        raise Forbidden("Insufficient privileges")
 
     return wrapped_route
 

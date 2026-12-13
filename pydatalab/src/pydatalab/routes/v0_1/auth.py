@@ -1080,21 +1080,22 @@ def email_logged_in():
     args = request.args
     token = args.get("token")
     if not token:
-        raise ValueError("Token not provided")
+        raise BadRequest("Token not provided")
 
     if not flask_mongo.db.magic_links.find_one({"jwt": token}):
-        raise ValueError("Token not found, please request a new one.")
+        raise BadRequest("Token not found, please request a new one.")
 
-    data = jwt.decode(
-        token,
-        CONFIG.SECRET_KEY,
-        algorithms=["HS256"],
-    )
-
-    if datetime.datetime.fromtimestamp(
-        data["exp"], tz=datetime.timezone.utc
-    ) < datetime.datetime.now(tz=datetime.timezone.utc):
-        raise ValueError("Token expired, please request a new one.")
+    try:
+        data = jwt.decode(
+            token,
+            CONFIG.SECRET_KEY,
+            algorithms=["HS256"],
+            options={"require": ["exp"]},
+        )
+    except jwt.ExpiredSignatureError:
+        raise BadRequest("Token expired, please request a new one.") from None
+    except jwt.InvalidTokenError:
+        raise BadRequest("Token is not valid, please request a new one.") from None
 
     email = data["email"]
     if not email:

@@ -346,7 +346,7 @@ def test_create_item_cannot_attach_other_users_file(
     file_id = response.json["file_id"]
 
     response = another_client.get(f"/files/{file_id}/{filename}")
-    assert response.status_code == 401
+    assert response.status_code == 403
 
     other_item_id = f"file-taker-sample-{batch}"
     sample = {"type": "samples", "item_id": other_item_id, "file_ObjectIds": [file_id]}
@@ -361,5 +361,5 @@ def test_create_item_cannot_attach_other_users_file(
     assert not stored_item.get("file_ObjectIds")
 
     response = another_client.get(f"/files/{file_id}/{filename}")
-    assert response.status_code == 401
+    assert response.status_code == 403
     response.close()

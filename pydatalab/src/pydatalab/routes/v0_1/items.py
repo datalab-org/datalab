@@ -18,6 +18,7 @@ from werkzeug.exceptions import (
     Forbidden,
     InternalServerError,
     NotFound,
+    NotImplemented,
     Unauthorized,
 )
 
@@ -109,7 +110,9 @@ def get_items(
     # handle sorting
     # get items (paginated)
     # resolve references to other entries (blocks, collections, + others)
-    raise NotImplementedError("get_items endpoint is not yet implemented.")
+    raise NotImplemented(  # noqa: F901
+        "get_items endpoint is not yet implemented."
+    )
 
 
 def _get_summary(
@@ -918,7 +921,7 @@ def _process_item_permissions(
         creators_requested = True
         new_creators = request_json["creators"]
         if not isinstance(new_creators, list):
-            raise RuntimeError("Invalid creators list provided in request.")
+            raise BadRequest("Invalid creators list provided in request.")
 
         creator_ids = [
             ObjectId(creator.get("immutable_id", None))
@@ -930,7 +933,7 @@ def _process_item_permissions(
         groups_requested = True
         new_groups = request_json["groups"]
         if not isinstance(new_groups, list):
-            raise RuntimeError("Invalid groups list provided in request.")
+            raise BadRequest("Invalid groups list provided in request.")
 
         group_ids = [
             ObjectId(group.get("immutable_id", None))
@@ -1775,7 +1778,10 @@ def save_version(refcode):
         action=None,  # let the function determine the appropriate action (e.g. AGENT_SAVE vs MANUAL_SAVE) based on user-agent
         permission_filter=get_default_permissions(user_only=True),
     )
-    if status_code == 200 and "version" in response:
+    if status_code != 200:
+        raise BadRequest(response["message"])
+
+    if "version" in response:
         if len(refcode.split(":")) != 2:
             full_refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
         else:

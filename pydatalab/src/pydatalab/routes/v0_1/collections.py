@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from pydantic import ValidationError
 from pymongo.results import InsertOneResult, UpdateResult
-from werkzeug.exceptions import BadRequest, Conflict, NotFound, Unauthorized
+from werkzeug.exceptions import BadRequest, Conflict, NotFound, NotImplemented, Unauthorized
 
 from pydatalab.logger import LOGGER, logged_route
 from pydatalab.models.collections import Collection
@@ -98,7 +98,7 @@ def create_collection():
         raise Unauthorized("Unable to create new collection without user authentication.")
 
     if copy_from_id:
-        raise NotImplementedError("Copying collections is not yet implemented.")
+        raise NotImplemented("Copying collections is not yet implemented.")  # noqa: F901
 
     data["creator_ids"] = [current_user.person.immutable_id]
     data["creators"] = [
@@ -135,29 +135,15 @@ def create_collection():
         data_model = Collection(**data)
 
     except ValidationError as error:
-        return (
-            dict(
-                status="error",
-                message=f"Unable to create new collection with ID {data['collection_id']}.",
-                item_id=data["collection_id"],
-                output=str(error),
-            ),
-            400,
-        )
+        raise BadRequest(
+            f"Unable to create new collection with ID {data['collection_id']}: {error}"
+        ) from error
 
     result: InsertOneResult = flask_mongo.db.collections.insert_one(
         data_model.model_dump(exclude={"creators", "groups"})
     )
     if not result.acknowledged:
-        return (
-            dict(
-                status="error",
-                message=f"Failed to add new collection {data['collection_id']!r} to database.",
-                collection_id=data["collection_id"],
-                output=result.raw_result,
-            ),
-            400,
-        )
+        raise BadRequest(f"Failed to add new collection {data['collection_id']!r} to database.")
 
     data_model.immutable_id = result.inserted_id
 
@@ -217,13 +203,7 @@ def save_collection(collection_id):
     updated_data = request_json.get("data")
 
     if not updated_data:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to find any data in request to update {collection_id=} with.",
-            ),
-            204,  # 204: No content
-        )
+        raise BadRequest(f"Unable to find any data in request to update {collection_id=} with.")
 
     # These keys should not be updated here and cannot be modified by the user through this endpoint
     for k in (
@@ -252,14 +232,9 @@ def save_collection(collection_id):
     try:
         collection = Collection(**collection).model_dump()
     except ValidationError as exc:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to update item {collection_id=} with new data {updated_data}",
-                output=str(exc),
-            ),
-            400,
-        )
+        raise BadRequest(
+            f"Unable to update item {collection_id=} with new data {updated_data}: {exc}"
+        ) from exc
 
     result: UpdateResult = flask_mongo.db.collections.update_one(
         {"collection_id": collection_id},
@@ -267,14 +242,7 @@ def save_collection(collection_id):
     )
 
     if result.modified_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to update item {collection_id=} with new data {updated_data}",
-                output=result.raw_result,
-            ),
-            400,
-        )
+        raise BadRequest(f"Unable to update item {collection_id=} with new data {updated_data}")
 
     return jsonify(status="success"), 200
 
@@ -303,7 +271,7 @@ def update_collection_permissions(collection_id: str):
         creators_requested = True
         new_creators = request_json["creators"]
         if not isinstance(new_creators, list):
-            raise RuntimeError("Invalid creators list provided in request.")
+            raise BadRequest("Invalid creators list provided in request.")
 
         creator_ids = [
             ObjectId(creator.get("immutable_id", None))
@@ -315,7 +283,7 @@ def update_collection_permissions(collection_id: str):
         groups_requested = True
         new_groups = request_json["groups"]
         if not isinstance(new_groups, list):
-            raise RuntimeError("Invalid groups list provided in request.")
+            raise BadRequest("Invalid groups list provided in request.")
 
         group_ids = [
             ObjectId(group.get("immutable_id", None))
