@@ -861,6 +861,150 @@ def test_github_login_only(database, app, monkeypatch):
     assert database.users.find_one({"identities.identifier": "54321"}) is None
 
 
+def _fake_github_blueprint(github_id: int, is_org_member: bool, org: str = "123"):
+    """Mock the GitHub blueprint for a user that either is or isn't a member of every org."""
+    user_resp = MagicMock(ok=True)
+    user_resp.json.return_value = {"id": github_id, "login": "octocat", "name": "The Octocat"}
+
+    def _get(url):
+        if url == "/user":
+            return user_resp
+        assert url == f"/orgs/{org}/members/octocat"
+        return MagicMock(ok=is_org_member)
+
+    fake_blueprint = MagicMock()
+    fake_blueprint.session.get.side_effect = _get
+    return fake_blueprint
+
+
+@pytest.mark.parametrize("auto_activate", [True, False])
+@pytest.mark.parametrize(
+    "org_allow_list,is_org_member,expected_status",
+    [
+        (["123"], False, None),
+        (["123"], True, "active"),
+        ([], False, None),
+        (None, False, "unverified"),
+    ],
+)
+def test_github_org_allow_list_registration(
+    database, app, monkeypatch, auto_activate, org_allow_list, is_org_member, expected_status
+):
+    """`AUTO_ACTIVATE_ACCOUNTS` activates accounts that are allowed to register, but must
+    not allow registration of accounts that are excluded by `GITHUB_ORG_ALLOW_LIST`."""
+    from pydatalab import config
+    from pydatalab.errors import UserRegistrationForbidden
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", org_allow_list)
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", auto_activate)
+
+    database.users.delete_many({"identities.identifier": "67890"})
+    fake_blueprint = _fake_github_blueprint(67890, is_org_member)
+
+    with app.test_request_context():
+        if expected_status is None:
+            with pytest.raises(UserRegistrationForbidden):
+                github_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+        else:
+            github_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+
+    user = database.users.find_one({"identities.identifier": "67890"})
+    if expected_status is None:
+        assert user is None
+    else:
+        assert user["account_status"] == ("active" if auto_activate else expected_status)
+
+
+def test_github_org_allow_list_by_name(database, app, monkeypatch):
+    """Organizations can be given by name as well as by ID."""
+    from pydatalab import config
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", ["datalab-org"])
+
+    with app.test_request_context():
+        github_logged_in(
+            _fake_github_blueprint(67891, is_org_member=True, org="datalab-org"),
+            token={"access_token": "fake-token"},
+        )
+
+    user = database.users.find_one({"identities.identifier": "67891"})
+    assert user["account_status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "user_info,allowed",
+    [
+        ({"email": "a@example.org", "verified_email": True}, True),
+        ({"email": "a@example.org", "verified_email": False}, False),
+        ({"email": "a@example.org"}, False),
+        ({"email": "a@other.org", "verified_email": True}, False),
+    ],
+)
+def test_google_domain_allow_list_requires_verified_email(
+    database, app, monkeypatch, user_info, allowed
+):
+    """Only emails that Google has verified can satisfy `EMAIL_DOMAIN_ALLOW_LIST`."""
+    from pydatalab import config
+    from pydatalab.errors import UserRegistrationForbidden
+    from pydatalab.routes.v0_1.auth import google_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "EMAIL_DOMAIN_ALLOW_LIST", ["example.org"])
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", True)
+
+    identifier = "google-verified-email"
+    database.users.delete_many({"identities.identifier": identifier})
+    fake_resp = MagicMock(ok=True)
+    fake_resp.json.return_value = {"id": identifier, **user_info}
+    fake_blueprint = MagicMock()
+    fake_blueprint.session.get.return_value = fake_resp
+
+    with app.test_request_context():
+        if allowed:
+            google_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+        else:
+            with pytest.raises(UserRegistrationForbidden):
+                google_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+
+    user = database.users.find_one({"identities.identifier": identifier})
+    assert (user is not None) is allowed
+
+
+def test_github_org_allow_list_only_applies_to_registration(database, app, monkeypatch):
+    """Existing users can log in via GitHub even if they are not in an allowed org."""
+    from flask_login import current_user
+
+    from pydatalab import config
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", ["123"])
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", True)
+
+    database.users.insert_one(
+        {
+            "display_name": "Existing GitHub User",
+            "account_status": "active",
+            "identities": [
+                {
+                    "identifier": "98765",
+                    "identity_type": "github",
+                    "name": "octocat",
+                    "verified": True,
+                }
+            ],
+        }
+    )
+
+    with app.test_request_context():
+        github_logged_in(
+            _fake_github_blueprint(98765, is_org_member=False),
+            token={"access_token": "fake-token"},
+        )
+        assert current_user.is_authenticated
+        assert current_user.display_name == "Existing GitHub User"
+
+
 def test_google_domain_allow_list_only_applies_to_registration(database, app, monkeypatch):
     """Existing users can log in via Google even if their domain is not on the allow list,
     but new users with such domains cannot register."""
