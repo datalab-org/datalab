@@ -7,6 +7,10 @@ updates:
     day: monday
     time: "05:43"
   target-branch: main
+  # Wait a week before proposing new releases (security updates are not delayed), as
+  # compromised releases are usually found and taken down within days
+  cooldown:
+    default-days: 7
   labels:
   - dependency_updates
   - Python
@@ -44,6 +48,8 @@ updates:
     interval: monthly
     time: "05:33"
   target-branch: main
+  cooldown:
+    default-days: 7
   labels:
   - dependency_updates
   - CI
@@ -58,6 +64,8 @@ updates:
     interval: monthly
     time: "05:33"
   target-branch: main
+  cooldown:
+    default-days: 7
   labels:
   - dependency_updates
   - javascript
@@ -104,6 +112,8 @@ updates:
     interval: monthly
     time: "05:33"
   target-branch: main
+  cooldown:
+    default-days: 7
   labels:
   - dependency_updates
   - build
