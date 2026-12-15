@@ -3,31 +3,117 @@ on:
   schedule:
     - cron: "5 3 * * 3"  # Wednesdays in the early morning
   workflow_dispatch:
+    inputs:
+      refresh:
+        description: "Replace any open lockfile PR with a new one, whatever its age"
+        type: boolean
+        default: false
+
+# yarn v1 cannot skip recently published versions, so instead the lockfile PR is left
+# unchanged for a cooldown period before it is checked and reviewed: compromised releases
+# are usually found and taken down within days. Each scheduled run then either:
+#   - opens a new draft PR, if there is none (or the open one is too old or conflicting),
+#   - leaves the open PR alone while it is younger than `COOLDOWN_DAYS`,
+#   - or checks it with `yarn audit` and reports the result on the PR.
+env:
+  BRANCH: ci/update-yarn-lock-main-deps
+  COOLDOWN_DAYS: 7
+  REFRESH_DAYS: 28
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
+  check-open-pr:
+    name: Check for an open lockfile PR
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      pr: ${{ steps.decide.outputs.pr }}
+    steps:
+      - name: Decide whether to open, wait for or audit the PR
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFRESH: ${{ inputs.refresh || false }}
+        run: |
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+            --json number,mergeable,commits \
+            --jq '.[0] | select(.) | [.number, .mergeable, .commits[-1].committedDate] | @tsv')
+
+          if [ -z "$pr" ]; then
+            action="create"
+          else
+            read -r number mergeable committed <<< "$pr"
+            age_days=$(( ( $(date +%s) - $(date -d "$committed" +%s) ) / 86400 ))
+            echo "PR #$number: lockfile is $age_days days old, mergeable: $mergeable"
+            echo "pr=$number" >> "$GITHUB_OUTPUT"
+            if [ "$REFRESH" = "true" ] || [ "$mergeable" = "CONFLICTING" ] \
+              || [ "$age_days" -ge "$REFRESH_DAYS" ]; then
+              action="create"
+            elif [ "$age_days" -lt "$COOLDOWN_DAYS" ]; then
+              action="wait"
+            else
+              action="audit"
+            fi
+          fi
+          echo "Action: $action"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+
   yarn-update-pins:
     name: Update `yarn.lock` pins
+    needs: check-open-pr
+    if: needs.check-open-pr.outputs.action == 'create'
     runs-on: ubuntu-latest
+    # Newly published packages are not trusted yet, so this job can only read the
+    # repository; the lockfile is handed to a separate job to open the PR
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
+      # No dependency cache: it would be saved from packages that nobody has checked yet
       - name: Set up Node
         uses: actions/setup-node@v7
         env:
           FORCE_COLOR: 0
         with:
           node-version: "22"
-          cache: "yarn"
-          cache-dependency-path: ./webapp/yarn.lock
 
-      - name: Sync latest compatible dependencies and commit
+      - name: Sync latest compatible dependencies
         working-directory: ./webapp
-        run: yarn upgrade
+        # Only the lockfile is needed, so don't run any package's install scripts
+        run: yarn upgrade --ignore-scripts
+
+      - name: Keep the updated lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: yarn-lock
+          path: webapp/yarn.lock
+          retention-days: 1
+
+  open-pr:
+    name: Open the lockfile PR
+    needs: yarn-update-pins
+    runs-on: ubuntu-latest
+    # This job can push, so it never installs or runs any package code
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the updated lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: yarn-lock
+          path: webapp
 
       - name: Create PR with changes
         uses: peter-evans/create-pull-request@v8
@@ -35,10 +121,81 @@ jobs:
           base: main
           add-paths: ./webapp/yarn.lock
           sign-commits: true
-          branch: ci/update-yarn-lock-main-deps
+          branch: ${{ env.BRANCH }}
           delete-branch: true
           commit-message: "ci: update yarn lock file"
           title: "Update `yarn.lock` with latest dependencies"
-          body: "This PR updates the `yarn.lock` file with the latest compatible dependencies. The changes to the lockfile must be reviewed; to run the tests, mark the PR as ready-for-review."
+          body: |
+            This PR updates the `yarn.lock` file with the latest compatible dependencies.
+
+            To reduce the risk of pulling in a compromised release, this PR is left unchanged for
+            ${{ env.COOLDOWN_DAYS }} days, after which the bot checks it with `yarn audit` and comments
+            here. Please wait for that comment before reviewing; any new commit on this branch
+            restarts the wait. To run the tests, mark the PR as ready for review.
           labels: dependency_updates,javascript
           draft: always-true
+
+  audit-open-pr:
+    name: Audit the lockfile PR after the cooldown
+    needs: check-open-pr
+    if: needs.check-open-pr.outputs.action == 'audit'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BRANCH }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        env:
+          FORCE_COLOR: 0
+        with:
+          node-version: "22"
+
+      - name: Audit the PR lockfile against the one on main
+        working-directory: ./webapp
+        run: |
+          # Print advisories as "severity<TAB>package<TAB>title<TAB>url", one per line.
+          # Only the lockfile is read: nothing is installed.
+          advisories() {
+            # `yarn audit` exits non-zero whenever it finds an advisory
+            { yarn audit --json --no-progress || true; } | jq -r '
+              select(.type == "auditAdvisory") | .data.advisory
+              | [.severity, .module_name, .title, .url] | @tsv' | sort -u
+          }
+
+          advisories > "$RUNNER_TEMP/pr.tsv"
+          git fetch --no-tags --depth=1 origin main
+          git show FETCH_HEAD:webapp/yarn.lock > yarn.lock
+          git show FETCH_HEAD:webapp/package.json > package.json
+          advisories > "$RUNNER_TEMP/main.tsv"
+          comm -23 "$RUNNER_TEMP/pr.tsv" "$RUNNER_TEMP/main.tsv" > "$RUNNER_TEMP/new.tsv"
+
+          {
+            echo "This lockfile has been unchanged for at least $COOLDOWN_DAYS days."
+            echo
+            if [ -s "$RUNNER_TEMP/new.tsv" ]; then
+              echo "> [!WARNING]"
+              echo "> \`yarn audit\` reports advisories that do not affect \`main\`; check them before merging."
+              echo
+              echo "| Severity | Package | Advisory |"
+              echo "| --- | --- | --- |"
+              awk -F'\t' '{ printf "| %s | `%s` | [%s](%s) |\n", $1, $2, $3, $4 }' "$RUNNER_TEMP/new.tsv"
+            else
+              echo "\`yarn audit\` reports no advisories beyond the" \
+                "$(wc -l < "$RUNNER_TEMP/main.tsv") already affecting \`main\`."
+              echo "It is ready for review: mark it as ready to run the tests."
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md"
+
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.check-open-pr.outputs.pr }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
