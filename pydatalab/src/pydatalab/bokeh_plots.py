@@ -1,3 +1,4 @@
+import html
 import json
 import warnings
 from collections.abc import Sequence
@@ -590,8 +591,11 @@ def selectable_axes_plot(
             plot_columns = [save_data] + plot_columns
 
     if show_table:
+        # Bokeh renders column titles as HTML, but these names come from uploaded files
         table = DataTable(
-            source=source, columns=[TableColumn(field=c) for c in all_columns], editable=False
+            source=source,
+            columns=[TableColumn(field=c, title=html.escape(str(c))) for c in all_columns],
+            editable=False,
         )
         plot_columns = [table] + plot_columns
 

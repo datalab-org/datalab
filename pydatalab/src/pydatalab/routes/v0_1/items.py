@@ -12,7 +12,15 @@ from flask import Blueprint, jsonify, redirect, request
 from flask_login import current_user
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, InternalServerError, NotFound
+from werkzeug.exceptions import (
+    BadRequest,
+    Conflict,
+    Forbidden,
+    InternalServerError,
+    NotFound,
+    NotImplemented,
+    Unauthorized,
+)
 
 from pydatalab.apps import BLOCK_TYPES, is_block_type_available
 from pydatalab.blocks import store as block_store
@@ -24,7 +32,9 @@ from pydatalab.models import (
     BUILTIN_ITEM_TYPES,
     ITEM_MODELS,
     ItemVersion,
+    custom_item_fields,
     flagged_summary_fields,
+    get_base_item_model,
     is_item_type_available,
 )
 from pydatalab.models.items import Item
@@ -69,6 +79,7 @@ from pydatalab.versioning import (
     apply_protected_fields,
     check_version_access,
     get_next_version_number,
+    item_versions_query,
     save_version_snapshot,
 )
 
@@ -100,7 +111,9 @@ def get_items(
     # handle sorting
     # get items (paginated)
     # resolve references to other entries (blocks, collections, + others)
-    raise NotImplementedError("get_items endpoint is not yet implemented.")
+    raise NotImplemented(  # noqa: F901
+        "get_items endpoint is not yet implemented."
+    )
 
 
 def _get_summary(
@@ -242,6 +255,47 @@ def get_samples_summary(match: dict | None = None, project: dict | None = None) 
     return samples
 
 
+def _lookup_item_reference(ref: dict, stored: dict, read_permissions: dict) -> dict | None:
+    """Look up the item matching `ref` (a refcode or item_id query) and project the
+    fields to inline in a reference to it, or return `None` if it does not exist."""
+    deref = flask_mongo.db.items.find_one(
+        {**ref, **read_permissions},
+        projection={
+            "name": 1,
+            "item_id": 1,
+            "refcode": 1,
+            "chemform": 1,
+            "type": 1,
+            "_id": 0,
+        },
+    )
+    if not deref:
+        # If the source item exists but is inaccessible, only refresh its identifiers
+        # and keep the rest of the originally stored data (e.g., name, chemform)
+        identifiers = flask_mongo.db.items.find_one(
+            ref, projection={"item_id": 1, "refcode": 1, "type": 1, "_id": 0}
+        )
+        if identifiers:
+            deref = {**stored, **identifiers}
+    return deref
+
+
+def _lookup_nested_item_references(value, read_permissions: dict):
+    """Return a copy of `value` with every item reference found at any depth (a dict
+    with an item `type` and a `refcode` or `item_id`) resolved by `_lookup_item_reference`."""
+    if isinstance(value, list):
+        return [_lookup_nested_item_references(v, read_permissions) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("type") in ITEM_MODELS and (value.get("refcode") or value.get("item_id")):
+        ref = (
+            {"refcode": value["refcode"]} if value.get("refcode") else {"item_id": value["item_id"]}
+        )
+        deref = _lookup_item_reference(ref, value, read_permissions)
+        return {**value, **deref} if deref else value
+    return {k: _lookup_nested_item_references(v, read_permissions) for k, v in value.items()}
+
+
 def entry_reference_lookup(item_doc: dict) -> dict:
     """Looks up any field that contains an entry reference and resolves it to the item data."""
 
@@ -259,14 +313,18 @@ def entry_reference_lookup(item_doc: dict) -> dict:
         "starting_materials": ["synthesis_constituents"],
     }
 
-    item_type = item_doc.get("type", None)
-    if item_type not in reference_fields:
+    # Custom types also look up the reference fields of their built-in base, plus any
+    # reference found in the fields they add.
+    item_type = item_doc.get("type") or ""
+    base_type = get_base_item_model(item_type)[0] or item_type
+    custom_fields = custom_item_fields(item_type)
+    if base_type not in reference_fields and not custom_fields:
         return item_doc
 
     # Otherwise, we need to loop do the relevant lookup
     dereferenced_fields: dict[str, list] = {}
     read_permissions = get_default_permissions(user_only=False)
-    for field in reference_fields[item_type]:
+    for field in reference_fields.get(base_type, []):
         preferred_refs: list[dict | None] = []
         dereferenced_fields[field] = []
 
@@ -295,25 +353,9 @@ def entry_reference_lookup(item_doc: dict) -> dict:
         for ind, ref in enumerate(preferred_refs):
             deref = None
             if ref:
-                deref = flask_mongo.db.items.find_one(
-                    {**ref, **read_permissions},
-                    projection={
-                        "name": 1,
-                        "item_id": 1,
-                        "refcode": 1,
-                        "chemform": 1,
-                        "type": 1,
-                        "_id": 0,
-                    },
+                deref = _lookup_item_reference(
+                    ref, item_doc[field][ind].get("item", {}), read_permissions
                 )
-                if not deref:
-                    # If the source item exists but is inaccessible, only refresh its identifiers
-                    # and keep the rest of the originally stored data (e.g., name, chemform)
-                    identifiers = flask_mongo.db.items.find_one(
-                        ref, projection={"item_id": 1, "refcode": 1, "type": 1, "_id": 0}
-                    )
-                    if identifiers:
-                        deref = {**item_doc[field][ind].get("item", {}), **identifiers}
 
             # If the source item has been deleted or is inlined, use the original subitem data
             if not deref:
@@ -325,6 +367,12 @@ def entry_reference_lookup(item_doc: dict) -> dict:
                     **item_doc[field][ind],
                     "item": deref,
                 }
+            )
+
+    for field in custom_fields:
+        if field in item_doc:
+            dereferenced_fields[field] = _lookup_nested_item_references(
+                item_doc[field], read_permissions
             )
 
     item_doc.update(dereferenced_fields)
@@ -862,13 +910,7 @@ def _process_item_permissions(
     )
 
     if not current_item:
-        return (
-            {
-                "status": "error",
-                "message": f"No valid item found with the given {refcode=}.",
-            },
-            401,
-        )
+        raise NotFound(f"No valid item found with the given {refcode=}.")
 
     current_creator_ids = current_item.get("creator_ids", [])
     current_group_ids = current_item.get("group_ids", [])
@@ -880,7 +922,7 @@ def _process_item_permissions(
         creators_requested = True
         new_creators = request_json["creators"]
         if not isinstance(new_creators, list):
-            raise RuntimeError("Invalid creators list provided in request.")
+            raise BadRequest("Invalid creators list provided in request.")
 
         creator_ids = [
             ObjectId(creator.get("immutable_id", None))
@@ -892,7 +934,7 @@ def _process_item_permissions(
         groups_requested = True
         new_groups = request_json["groups"]
         if not isinstance(new_groups, list):
-            raise RuntimeError("Invalid groups list provided in request.")
+            raise BadRequest("Invalid groups list provided in request.")
 
         group_ids = [
             ObjectId(group.get("immutable_id", None))
@@ -1089,15 +1131,12 @@ def issue_physical_token(refcode: str):
 
     try:
         result = flask_mongo.db.api_keys.insert_one(access_document.model_dump())
-        if not result.inserted_id:
-            return jsonify(
-                {"status": "error", "message": "Unknown error generating token for item."}
-            ), 500
     except Exception as e:
-        LOGGER.error("Error inserting item access token: %s", e)
-        return jsonify(
-            {"status": "error", "message": "Database error generating token for item."}
-        ), 500
+        LOGGER.error("Error inserting access token: %s", e)
+        raise InternalServerError("Database error generating token for item.") from e
+
+    if not result.inserted_id:
+        raise InternalServerError("Unknown error generating token for item.")
 
     return jsonify({"status": "success", "token": token}), 201
 
@@ -1113,15 +1152,7 @@ def delete_sample():
     )
 
     if not item:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"Authorization required to attempt to delete sample with {item_id=} from the database.",
-                }
-            ),
-            401,
-        )
+        raise NotFound(f"No valid item found with {item_id=} and current authorization.")
 
     result = flask_mongo.db.items.delete_one(
         {"item_id": item_id, **get_default_permissions(user_only=True, deleting=True)}
@@ -1225,6 +1256,11 @@ def get_item_data(
     # the legacy `blocks_obj` shape (the item read above was already permission-filtered).
     if doc.get("blocks_obj"):
         doc["blocks_obj"] = block_store.load_blocks_obj(doc)
+        # A block's stored copy of its parent's ID is stale if the item's ID has
+        # changed since the block was last saved; always serve the current one.
+        for block_data in doc["blocks_obj"].values():
+            if isinstance(block_data, dict):
+                block_data["item_id"] = doc["item_id"]
 
     try:
         doc = entry_reference_lookup(doc)
@@ -1242,27 +1278,24 @@ def get_item_data(
             doc["type"],
             error,
         )
-        return (
-            jsonify(
-                status="error",
-                message=(
-                    f"Item {item_id=} is stored in a state that does not validate "
-                    f"against the expected schema for its type {doc['type']}: {error}"
-                ),
-            ),
-            500,
+        raise InternalServerError(
+            f"Item {item_id=} is stored in a state that does not validate "
+            f"against the expected schema for its type {doc['type']}: {error}"
         )
 
     # find any documents with relationships that mention this document,
     # that the user also has permission to see
+    legacy_item_id_match = {"item_id": doc.item_id, "refcode": None}
     relationships_query_results = flask_mongo.db.items.find(
         filter={
             "$and": [
                 {
                     "$or": [
-                        {"relationships.item_id": doc.item_id},
                         {"relationships.refcode": doc.refcode},
                         {"relationships.immutable_id": doc.immutable_id},
+                        # Only trust `item_id` for legacy relationships without a refcode:
+                        # a stored `item_id` may be stale, or now belong to another item.
+                        {"relationships": {"$elemMatch": legacy_item_id_match}},
                     ]
                 },
                 get_default_permissions(user_only=False),
@@ -1274,8 +1307,9 @@ def get_item_data(
             "relationships": {
                 "$elemMatch": {
                     "$or": [
-                        {"item_id": doc.item_id},
                         {"refcode": doc.refcode},
+                        {"immutable_id": doc.immutable_id},
+                        legacy_item_id_match,
                     ],
                 },
             },
@@ -1295,9 +1329,24 @@ def get_item_data(
     # loop over and aggregate all 'inner' relationships presented by this item
     inlined_relationships: dict[RelationshipType, set] = {}
     if doc.relationships is not None:
+        # The `item_id` stored in a relationship is a copy that is stale if the
+        # related item's ID has changed, so look up the current one by refcode.
+        related_refcodes = [d.refcode for d in doc.relationships if d.refcode]
+        current_item_ids: dict[str, str] = {}
+        if related_refcodes:
+            current_item_ids = {
+                related["refcode"]: related["item_id"]
+                for related in flask_mongo.db.items.find(
+                    {
+                        "refcode": {"$in": related_refcodes},
+                        **get_default_permissions(user_only=False),
+                    },
+                    projection={"refcode": 1, "item_id": 1},
+                )
+            }
         inlined_relationships = {
             relation: {
-                d.item_id or d.refcode or d.immutable_id
+                current_item_ids.get(d.refcode or "") or d.item_id or d.refcode or d.immutable_id
                 for d in doc.relationships
                 if d.relation == relation
             }
@@ -1336,8 +1385,8 @@ def list_versions(refcode):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1346,7 +1395,7 @@ def list_versions(refcode):
     versions = list(
         flask_mongo.db.item_versions.aggregate(
             [
-                {"$match": {"refcode": refcode}},
+                {"$match": item_versions_query(item)},
                 {
                     "$lookup": {
                         "from": "users",
@@ -1388,8 +1437,8 @@ def get_version(refcode, version_id):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1403,7 +1452,7 @@ def get_version(refcode, version_id):
     version = list(
         flask_mongo.db.item_versions.aggregate(
             [
-                {"$match": {"_id": version_object_id, "refcode": refcode}},
+                {"$match": {"_id": version_object_id, **item_versions_query(item)}},
                 # Lookup from user_id from users collection and fill in creator info
                 {
                     "$lookup": {
@@ -1443,8 +1492,8 @@ def compare_versions(refcode):
     Requires read access to the item.
     """
     # Check if user has access to the item (read access)
-    has_access, _ = check_version_access(refcode, user_only=False)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=False)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1458,8 +1507,12 @@ def compare_versions(refcode):
     except ValidationError as exc:
         raise BadRequest(f"Invalid query parameters: {exc}")
 
-    v1 = flask_mongo.db.item_versions.find_one({"_id": query_params.v1, "refcode": refcode})
-    v2 = flask_mongo.db.item_versions.find_one({"_id": query_params.v2, "refcode": refcode})
+    v1 = flask_mongo.db.item_versions.find_one(
+        {"_id": query_params.v1, **item_versions_query(item)}
+    )
+    v2 = flask_mongo.db.item_versions.find_one(
+        {"_id": query_params.v2, **item_versions_query(item)}
+    )
     if not v1 or not v2:
         raise NotFound("One or both versions not found")
 
@@ -1525,7 +1578,9 @@ def restore_version(refcode):
     if not current_item:
         raise NotFound
 
-    version = flask_mongo.db.item_versions.find_one({"_id": version_object_id, "refcode": refcode})
+    version = flask_mongo.db.item_versions.find_one(
+        {"_id": version_object_id, **item_versions_query(current_item)}
+    )
     if not version:
         raise NotFound
 
@@ -1547,6 +1602,10 @@ def restore_version(refcode):
     restored_data["version"] = next_version_number
     restored_data["last_modified"] = datetime.datetime.now(tz=datetime.timezone.utc)
 
+    # Older snapshots may lack the refcodes of their constituents, and the `item_id`s they
+    # hold may be out of date
+    restored_data = entry_reference_lookup(restored_data)
+
     # Validate restored data against the item model
     item_type = current_item["type"]
     if item_type not in ITEM_MODELS:
@@ -1560,11 +1619,24 @@ def restore_version(refcode):
             **restored_data,
             "blocks_obj": block_store.resolve_snapshot_blocks_obj(restored_data),
         }
-        ITEM_MODELS[item_type](**validation_data)
+        validated_item = ITEM_MODELS[item_type](**validation_data)
     except ValidationError as exc:
         raise BadRequest(
             f"Restored data failed validation against schema for type {item_type}: {exc}"
         )
+
+    # Store the relationships derived by the model (e.g., the parents of the items
+    # referenced by synthesis constituents or custom fields), which an older snapshot may
+    # lack. Collection relationships are taken from the snapshot as is: without a
+    # `collections` key, the model would drop them.
+    if "relationships" in restored_data:
+        restored_data["relationships"] = [
+            rel
+            for rel in validated_item.model_dump(include={"relationships"}, exclude_unset=True).get(
+                "relationships", []
+            )
+            if rel.get("type") != "collections"
+        ] + [rel for rel in restored_data["relationships"] if rel.get("type") == "collections"]
 
     # Extract user information for hybrid storage approach
     user_id = None
@@ -1684,8 +1756,8 @@ def delete_version(refcode, version_id):
     Requires write access to the item.
     """
     # Check if user has write access to the item (write access required)
-    has_access, _ = check_version_access(refcode, user_only=True)
-    if not has_access:
+    has_access, item = check_version_access(refcode, user_only=True)
+    if not has_access or item is None:
         raise NotFound
 
     if len(refcode.split(":")) != 2:
@@ -1696,7 +1768,9 @@ def delete_version(refcode, version_id):
     except (InvalidId, TypeError):
         raise BadRequest(f"Invalid version_id: {version_id}")
 
-    result = flask_mongo.db.item_versions.delete_one({"_id": version_object_id, "refcode": refcode})
+    result = flask_mongo.db.item_versions.delete_one(
+        {"_id": version_object_id, **item_versions_query(item)}
+    )
     if result.deleted_count == 1:
         return jsonify({"status": "success"}), 200
     else:
@@ -1714,7 +1788,10 @@ def save_version(refcode):
         action=None,  # let the function determine the appropriate action (e.g. AGENT_SAVE vs MANUAL_SAVE) based on user-agent
         permission_filter=get_default_permissions(user_only=True),
     )
-    if status_code == 200 and "version" in response:
+    if status_code != 200:
+        raise BadRequest(response["message"])
+
+    if "version" in response:
         if len(refcode.split(":")) != 2:
             full_refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
         else:
@@ -1763,6 +1840,12 @@ def save_item():
         if k in updated_data:
             del updated_data[k]
 
+    # `refcode` is the immutable identifier of an item: it is also the key for the item's
+    # version history and access tokens, so it can never be changed after creation.
+    # The webapp sends the full item back on save, so an unchanged refcode is accepted
+    # (and ignored), but any attempt to change it is rejected outright.
+    requested_refcode = updated_data.pop("refcode", None)
+
     # Inventory items (starting materials and equipment) are editable by their groups,
     # or by anyone if unrestricted; this is handled by the default permissions
     item = flask_mongo.db.items.find_one(
@@ -1777,6 +1860,11 @@ def save_item():
     if not refcode:
         raise InternalServerError(
             f"Item {item_id} does not have a refcode; please report this issue."
+        )
+
+    if requested_refcode is not None and requested_refcode != refcode:
+        raise BadRequest(
+            f"The refcode of an item cannot be changed (current refcode: {refcode!r})."
         )
 
     # Reconcile the incoming blocks against their stored form (the request
@@ -1814,6 +1902,9 @@ def save_item():
             block = BLOCK_TYPES.get(blocktype, BLOCK_TYPES["notsupported"]).from_web(
                 block_data, stored_data=stored_payloads.get(block_id)
             )
+            # Refresh the block's copy of its parent's ID, which is stale if
+            # the item's ID has changed since the block was created.
+            block.data["item_id"] = item["item_id"]
             incoming_blocks[block_id] = block.to_db()
 
             blocks_obj_value = stored_blocks_obj.get(block_id)
@@ -1890,8 +1981,13 @@ def save_item():
 
     item_type = item["type"]
 
-    preserve_relationships = "collections" not in updated_data
-    original_relationships = item.get("relationships", []) if preserve_relationships else None
+    # Without a `collections` key, the model would drop the item's collection
+    # relationships, so the stored ones are restored after validation.
+    original_collection_relationships = (
+        [rel for rel in item.get("relationships", []) if rel.get("type") == "collections"]
+        if "collections" not in updated_data
+        else None
+    )
 
     # Snapshot the tags already on the item so we only authorize newly added
     # tags below.
@@ -1909,8 +2005,10 @@ def save_item():
     except ValidationError as exc:
         raise BadRequest(f"Unable to update item {item_id=} ({item_type=}): {exc}")
 
-    if preserve_relationships and original_relationships is not None:
-        item["relationships"] = original_relationships
+    if original_collection_relationships is not None:
+        item["relationships"] = [
+            rel for rel in item.get("relationships", []) if rel.get("type") != "collections"
+        ] + original_collection_relationships
 
     # remove collections and creators and any other reference fields
     item.pop("collections", None)
@@ -1998,7 +2096,7 @@ def get_access_token_info(refcode: str):
     if access_token and check_access_token(refcode, access_token):
         pass
     elif not (current_user.is_authenticated):
-        return jsonify({"status": "error", "message": "Authentication required."}), 401
+        raise Unauthorized("Authentication required.")
 
     if len(refcode.split(":")) != 2:
         refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"

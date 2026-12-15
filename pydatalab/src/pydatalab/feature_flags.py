@@ -210,9 +210,8 @@ def check_feature_flags(app):
             LOGGER.critical(
                 "Insecure secret key allowed via `PYDATALAB_ALLOW_INSECURE_SECRET_KEY`, this MUST NOT be used in production."
             )
-            return
-
-        _check_key_strength(CONFIG.SECRET_KEY)
+        else:
+            _check_key_strength(CONFIG.SECRET_KEY)
 
     for mechanism, feature, required_variables in _OAUTH_INTEGRATIONS:
         if _check_config_vars_and_warn(app, required_variables, feature):

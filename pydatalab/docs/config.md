@@ -235,7 +235,9 @@ These should be provided in a `.env` file local to your app and not added to you
 
 The authorization callback URL in the GitHub app settings should be set to `<YOUR_API_URL>/login/github/authorized`.
 
-Then, you can configure [`GITHUB_ORG_ALLOW_LIST`][pydatalab.config.ServerConfig.GITHUB_ORG_ALLOW_LIST] with a list of string IDs of GitHub organizations that user's must be a public member of to register an account.
+Then, you can configure [`GITHUB_ORG_ALLOW_LIST`][pydatalab.config.ServerConfig.GITHUB_ORG_ALLOW_LIST] with a list of GitHub organizations, given as string IDs (recommended) or names, that users must be a public member of to register an account.
+Private members may not be recognised, for example if the organization restricts access by third-party OAuth applications and has not approved yours.
+Organization names can be changed and then claimed by somebody else, so IDs should be preferred.
 If this value is set to `None`, then any GitHub account will be able to register, and if it is set to an empty list, then no accounts will be able to register.
 You can find the relevant organization IDs using the GitHub API, for example at `https://api.github.com/orgs/<org_name>`.
 
@@ -248,6 +250,7 @@ The Authorized redirect URI in the Google Cloud settings must be set to `<YOUR_A
 
 You can restrict registration to specific email domains using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 If this is set to `None` or `null`, any user with a Google account can register.
+Otherwise, the Google account's email address must also have been verified by Google.
 
 #### Microsoft OAuth2
 
@@ -257,6 +260,12 @@ These should be provided in a `.env` file local to your app and not added to you
 The redirect URI in the Azure app settings should be set to `<YOUR_API_URL>/login/microsoft/authorized`. When creating the credentials in the Azure Portal, ensure you navigate to "Certificates & secrets" and copy the **Value** of the client secret, as the "Secret ID" cannot be used for authentication.
 
 By default, any Microsoft account (work, school, or personal) can be used to register if the application is configured as "Multi-tenant" in Azure.
+
+You can restrict registration to specific email domains using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
+
+!!! warning "Do not rely on the domain allow list alone for Microsoft accounts"
+    *datalab* currently requires the application to be configured as "Multi-tenant", and the email address provided by Microsoft can be set by the administrators of the user's own Azure tenant, so it does not prove that the user belongs to that domain.
+    If you enable Microsoft login, either leave [`AUTO_ACTIVATE_ACCOUNTS`][pydatalab.config.ServerConfig.AUTO_ACTIVATE_ACCOUNTS] disabled and confirm the identity of each new user before activating their account, or add `"microsoft"` to [`LOGIN_ONLY_AUTH_METHODS`][pydatalab.config.ServerConfig.LOGIN_ONLY_AUTH_METHODS] so that it cannot be used to register new accounts.
 
 #### ORCID OAuth2
 

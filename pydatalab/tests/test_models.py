@@ -481,11 +481,10 @@ def test_cell_relationship_deduplication():
     """Regression test for duplicated parthood relationships.
 
     `entry_reference_lookup` enriches electrode constituents with their refcode
-    at read time but does not back-fill the stored `relationships` rows. The
-    dedup logic must therefore match a stored relationship that carries only an
-    item_id against a constituent enriched with a refcode (and vice-versa),
-    rather than appending a duplicate, and back-fill the missing identifier so
-    the surviving relationship carries both.
+    at read time but does not back-fill the stored `relationships` rows. These are
+    instead rebuilt from the constituents (see `Item.add_field_relationships`), so a
+    stored relationship that carries only an item_id must be replaced by one with both
+    identifiers, rather than duplicated.
     """
     from pydatalab.models.cells import Cell
 
@@ -513,7 +512,7 @@ def test_cell_relationship_deduplication():
     )
     parthood = [r for r in cell.relationships if r.relation == RelationshipType.PARTHOOD]
     assert len(parthood) == 1
-    # The refcode from the constituent is back-filled onto the stored relationship.
+    # The rebuilt relationship has the refcode from the constituent.
     assert parthood[0].refcode == "grey:ABCDEF"
     assert parthood[0].item_id == "test_cathode"
 
@@ -535,15 +534,17 @@ def test_cell_relationship_deduplication():
     )
     parthood = [r for r in cell.relationships if r.relation == RelationshipType.PARTHOOD]
     assert len(parthood) == 1
-    # The item_id from the constituent is back-filled onto the stored relationship.
-    assert parthood[0].refcode == "grey:ABCDEF"
+    # The relationship is rebuilt from the constituent alone, so a refcode that is only on
+    # the stored relationship is dropped. The API looks up the refcodes of constituents
+    # before validation, so this is only possible for items that no longer exist.
+    assert parthood[0].refcode is None
     assert parthood[0].item_id == "test_cathode"
 
     # Re-validating an already-clean cell must not grow the relationships list.
     cell = Cell(**json.loads(cell.model_dump_json()))
     parthood = [r for r in cell.relationships if r.relation == RelationshipType.PARTHOOD]
     assert len(parthood) == 1
-    assert parthood[0].refcode == "grey:ABCDEF"
+    assert parthood[0].refcode is None
     assert parthood[0].item_id == "test_cathode"
 
     # Two constituents referencing the same entry (with a shared identifier) within
@@ -571,11 +572,9 @@ def test_cell_relationship_deduplication():
 def test_sample_synthesis_relationship_deduplication():
     """Regression test for duplicated parent relationships on synthesis constituents.
 
-    Mirrors `test_cell_relationship_deduplication` for the
-    `add_missing_synthesis_relationships` validator: a stored relationship that
-    carries only one identifier must match a constituent enriched with the other
-    (in either direction), back-fill the missing identifier rather than appending
-    a duplicate, and remain idempotent on re-validation.
+    Mirrors `test_cell_relationship_deduplication` for `synthesis_constituents`: a
+    stored relationship that carries only one identifier must be replaced by one with
+    both, rather than duplicated, and remain idempotent on re-validation.
     """
     from pydatalab.models.samples import Sample
 
@@ -867,3 +866,70 @@ def test_validate_schema_hints_raises_for_bad_field_hint():
 
     with pytest.raises(ValueError, match="expected a dict, callable, or None"):
         validate_schema_hints(_InvalidExtra)
+
+
+def test_iter_item_references_in_tuples_and_sets():
+    from pydantic import ConfigDict
+
+    from pydatalab.models.utils import Constituent, EntryReference, iter_item_references
+
+    class HashableReference(EntryReference):
+        model_config = ConfigDict(frozen=True)
+
+    in_tuple = EntryReference(type="samples", item_id="in-tuple")
+    in_constituent = Constituent(
+        item=EntryReference(type="starting_materials", item_id="in-constituent"), quantity=None
+    )
+    in_set = HashableReference(type="samples", item_id="in-set")
+    in_frozenset = HashableReference(type="samples", item_id="in-frozenset")
+    not_an_item = EntryReference(type="collections", item_id="not-an-item")
+
+    value = {
+        "tuple": (in_tuple, (in_constituent,)),
+        "set": {in_set},
+        "frozenset": frozenset([in_frozenset]),
+        "other": [not_an_item],
+    }
+
+    assert sorted(ref.item_id for ref in iter_item_references(value)) == [
+        "in-constituent",
+        "in-frozenset",
+        "in-set",
+        "in-tuple",
+    ]
+
+
+def test_datalab_relationship_hint():
+    from pydatalab.models.schema_hints import DatalabFieldExtra
+
+    hint = DatalabFieldExtra(datalab_relationship={}).datalab_relationship
+    assert (hint.relation, hint.description) == ("parent", "Is referenced by")
+
+    with pytest.raises(pydantic.ValidationError):
+        DatalabFieldExtra(datalab_relationship={"relation": "unknown"})
+
+
+def test_constituents_sharing_item_id_with_different_refcodes():
+    """An `item_id` can be reused by another item, e.g., once a constituent has been deleted
+    or renamed, so constituents with different refcodes must keep separate relationships."""
+    from pydatalab.models.cells import Cell
+    from pydatalab.models.samples import Sample
+
+    def constituent(refcode):
+        return {
+            "item": {"type": "samples", "item_id": "reused_id", "refcode": refcode},
+            "quantity": 1,
+        }
+
+    for item in (
+        Sample(
+            item_id="abcd-1-2-3",
+            synthesis_constituents=[constituent("grey:ABCDEF"), constituent("grey:GHIJKL")],
+        ),
+        Cell(
+            item_id="abcd-1-2-3",
+            positive_electrode=[constituent("grey:ABCDEF")],
+            electrolyte=[constituent("grey:GHIJKL")],
+        ),
+    ):
+        assert [r.refcode for r in item.relationships] == ["grey:ABCDEF", "grey:GHIJKL"]

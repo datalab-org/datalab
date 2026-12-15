@@ -289,7 +289,7 @@ class ServerConfig(BaseSettings):
 
     AUTO_ACTIVATE_ACCOUNTS: bool = Field(
         False,
-        description="Whether to automatically activate accounts created via any registration method.",
+        description="Whether to automatically activate accounts created via any registration method. This does not override any restrictions on who can register, such as `GITHUB_ORG_ALLOW_LIST` or `EMAIL_DOMAIN_ALLOW_LIST`.",
     )
 
     EMAIL_DOMAIN_ALLOW_LIST: list[str] | None = Field(

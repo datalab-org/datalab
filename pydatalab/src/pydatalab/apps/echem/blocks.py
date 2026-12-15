@@ -71,8 +71,11 @@ class CycleBlock(DataBlock):
 
     def _get_characteristic_mass_g(self):
         doc = flask_mongo.db.items.find_one(
-            {"item_id": self.data["item_id"]}, {"characteristic_mass": 1}
+            {"item_id": self.data.get("item_id")}, {"characteristic_mass": 1}
         )
+        if not doc:
+            # e.g., a stale `item_id` copy from before the item's ID was changed
+            return None
         characteristic_mass_mg = doc.get("characteristic_mass", None)
         if characteristic_mass_mg:
             return characteristic_mass_mg / 1000.0
