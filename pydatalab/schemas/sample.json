@@ -954,6 +954,19 @@
   },
   "description": "A model for representing an experimental sample.\n\nA physical thing in the lab that can be created, characterised\nand connected to other items.",
   "properties": {
+    "doi": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A digital object identifier (DOI) associated with the item, e.g., for the\npublication or dataset in which it is reported. Stored as free text and not validated.",
+      "title": "Doi"
+    },
     "chemform": {
       "anyOf": [
         {

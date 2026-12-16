@@ -1515,3 +1515,27 @@ def test_save_item_with_collection_from_search(client, database):
 
     item = client.get(f"/get-item-data/{item_id}").json["item_data"]
     assert [c["collection_id"] for c in item["collections"]] == [collection_id]
+
+
+def test_sample_doi_roundtrip(client):
+    """A DOI can be set on a sample at creation, updated via save, and is optional."""
+    assert Sample(item_id="no_doi").doi is None
+
+    item_id = "test_sample_doi"
+    response = client.post(
+        "/new-sample/",
+        json={"item_id": item_id, "type": "samples", "doi": "10.1000/example.1"},
+    )
+    assert response.status_code == 201, response.json
+
+    response = client.get(f"/get-item-data/{item_id}")
+    assert response.status_code == 200
+    assert response.json["item_data"]["doi"] == "10.1000/example.1"
+
+    response = client.post(
+        "/save-item/", json={"item_id": item_id, "data": {"doi": "10.1000/example.2"}}
+    )
+    assert response.status_code == 200, response.json
+
+    response = client.get(f"/get-item-data/{item_id}")
+    assert response.json["item_data"]["doi"] == "10.1000/example.2"

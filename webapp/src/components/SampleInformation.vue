@@ -66,6 +66,12 @@
             />
           </div>
         </div>
+        <div v-if="!hiddenFields.includes('doi')" class="form-row">
+          <div class="form-group col-lg-12 col-sm-12">
+            <label for="samp-doi">DOI</label>
+            <input id="samp-doi" v-model="DOI" class="form-control" placeholder="10.xxxx/xxxxx" />
+          </div>
+        </div>
       </div>
       <div class="col-md-4">
         <ItemRelationshipVisualization :item_id="item_id" />
@@ -157,6 +163,7 @@ export default {
     Tags: createComputedSetterForItemField("tags"),
     Status: createComputedSetterForItemField("status"),
     Location: createComputedSetterForItemField("location"),
+    DOI: createComputedSetterForItemField("doi"),
     enableTags() {
       return this.$store.state.serverInfo?.features?.tags ?? false;
     },

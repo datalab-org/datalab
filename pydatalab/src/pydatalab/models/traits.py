@@ -21,6 +21,7 @@ __all__ = (
     "HasSubstanceInfo",
     "HasLocation",
     "HasTags",
+    "HasDOI",
 )
 
 
@@ -242,3 +243,11 @@ class HasSubstanceInfo(BaseModel):
 class HasLocation(BaseModel):
     location: str | None = Field(None, json_schema_extra={"datalab_include_field_in_summary": True})
     """The place where the item is located."""
+
+
+class HasDOI(BaseModel):
+    """Trait mixin for models that can be associated with a digital object identifier (DOI)."""
+
+    doi: str | None = None
+    """A digital object identifier (DOI) associated with the item, e.g., for the
+    publication or dataset in which it is reported. Stored as free text and not validated."""
