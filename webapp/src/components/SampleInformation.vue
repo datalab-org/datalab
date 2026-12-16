@@ -69,7 +69,7 @@
         <div v-if="!hiddenFields.includes('doi')" class="form-row">
           <div class="form-group col-lg-12 col-sm-12">
             <label for="samp-doi">DOI</label>
-            <input id="samp-doi" v-model="DOI" class="form-control" placeholder="10.xxxx/xxxxx" />
+            <DOIInput v-model="DOI" input-id="samp-doi" />
           </div>
         </div>
       </div>
@@ -112,6 +112,7 @@ import SubstanceInformation from "@/components/SubstanceInformation";
 import TableOfContents from "@/components/TableOfContents";
 import ItemRelationshipVisualization from "@/components/ItemRelationshipVisualization";
 import LocationInput from "@/components/LocationInput";
+import DOIInput from "@/components/DOIInput";
 import { getLocations } from "@/server_fetch_utils.js";
 
 export default {
@@ -128,6 +129,7 @@ export default {
     ToggleableGroupsFormGroup,
     ToggleableTagsFormGroup,
     LocationInput,
+    DOIInput,
   },
   props: {
     item_id: { type: String, required: true },
