@@ -21,7 +21,8 @@ __all__ = (
     "HasSubstanceInfo",
     "HasLocation",
     "HasTags",
-    "HasDOI",
+    "HasPublications",
+    "Publication",
 )
 
 
@@ -245,9 +246,55 @@ class HasLocation(BaseModel):
     """The place where the item is located."""
 
 
-class HasDOI(BaseModel):
-    """Trait mixin for models that can be associated with a digital object identifier (DOI)."""
+class PublicationAuthor(BaseModel):
+    """An author of a publication: a person, or an organisation with only a `name`."""
 
-    doi: str | None = None
-    """A digital object identifier (DOI) associated with the item, e.g., for the
-    publication or dataset in which it is reported. Stored as free text and not validated."""
+    family: str | None = None
+    """The author's family name."""
+
+    given: str | None = None
+    """The author's given name(s) or initials."""
+
+    name: str | None = None
+    """The full name, where it is not split into family and given names (e.g., organisations)."""
+
+
+class Publication(BaseModel):
+    """The bibliographic details of a publication (article, preprint, dataset, book, ...),
+    as a subset of the fields of [CSL-JSON](https://citationstyles.org/), the format in
+    which they can be retrieved for any DOI from https://doi.org.
+    """
+
+    doi: str
+    """The digital object identifier (DOI) of the publication, e.g., `10.1000/abc`."""
+
+    title: str | None = None
+    """The title of the publication."""
+
+    authors: list[PublicationAuthor] = Field(default_factory=list)
+    """The authors of the publication, in order (CSL `author`)."""
+
+    container_title: str | None = None
+    """The journal, book or repository in which it was published (CSL `container-title`)."""
+
+    year: int | None = None
+    """The year of publication (from CSL `issued`)."""
+
+    volume: str | None = None
+    """The volume of the journal or book."""
+
+    issue: str | None = None
+    """The issue of the journal."""
+
+    page: str | None = None
+    """The page range or article number."""
+
+    source: str | None = None
+    """The service these details were retrieved from, e.g., `Crossref` or `doi.org`."""
+
+
+class HasPublications(BaseModel):
+    """Trait mixin for models that can be linked to the publications that report them."""
+
+    publications: list[Publication] = Field(default_factory=list)
+    """The publications (articles, preprints, datasets, ...) associated with this item."""

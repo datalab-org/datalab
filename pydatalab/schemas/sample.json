@@ -852,6 +852,166 @@
       "title": "PersonReference",
       "type": "object"
     },
+    "Publication": {
+      "description": "The bibliographic details of a publication (article, preprint, dataset, book, ...),\nas a subset of the fields of [CSL-JSON](https://citationstyles.org/), the format in\nwhich they can be retrieved for any DOI from https://doi.org.",
+      "properties": {
+        "doi": {
+          "description": "The digital object identifier (DOI) of the publication, e.g., `10.1000/abc`.",
+          "title": "Doi",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The title of the publication.",
+          "title": "Title"
+        },
+        "authors": {
+          "description": "The authors of the publication, in order (CSL `author`).",
+          "items": {
+            "$ref": "#/$defs/PublicationAuthor"
+          },
+          "title": "Authors",
+          "type": "array"
+        },
+        "container_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The journal, book or repository in which it was published (CSL `container-title`).",
+          "title": "Container Title"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The year of publication (from CSL `issued`).",
+          "title": "Year"
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The volume of the journal or book.",
+          "title": "Volume"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The issue of the journal.",
+          "title": "Issue"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The page range or article number.",
+          "title": "Page"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The service these details were retrieved from, e.g., `Crossref` or `doi.org`.",
+          "title": "Source"
+        }
+      },
+      "required": [
+        "doi"
+      ],
+      "title": "Publication",
+      "type": "object"
+    },
+    "PublicationAuthor": {
+      "description": "An author of a publication: a person, or an organisation with only a `name`.",
+      "properties": {
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The author's family name.",
+          "title": "Family"
+        },
+        "given": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The author's given name(s) or initials.",
+          "title": "Given"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The full name, where it is not split into family and given names (e.g., organisations).",
+          "title": "Name"
+        }
+      },
+      "title": "PublicationAuthor",
+      "type": "object"
+    },
     "RelationshipType": {
       "description": "An enumeration of the possible types of relationship between two entries.\n\n```mermaid\nclassDiagram\nclass entryC\nentryC --|> entryA: parent\nentryC ..|> entryD\nentryA <..> entryD: sibling\nentryA --|> entryB : child\n```",
       "enum": [
@@ -954,18 +1114,13 @@
   },
   "description": "A model for representing an experimental sample.\n\nA physical thing in the lab that can be created, characterised\nand connected to other items.",
   "properties": {
-    "doi": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "A digital object identifier (DOI) associated with the item, e.g., for the\npublication or dataset in which it is reported. Stored as free text and not validated.",
-      "title": "Doi"
+    "publications": {
+      "description": "The publications (articles, preprints, datasets, ...) associated with this item.",
+      "items": {
+        "$ref": "#/$defs/Publication"
+      },
+      "title": "Publications",
+      "type": "array"
     },
     "chemform": {
       "anyOf": [

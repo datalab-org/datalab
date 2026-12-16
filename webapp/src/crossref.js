@@ -1,4 +1,4 @@
-// Suggests DOIs as the user types, using the public Crossref REST API. DOIs that
+// Finds publications as the user types, using the public Crossref REST API. DOIs that
 // Crossref does not hold (e.g. arXiv, Zenodo) are looked up via doi.org instead.
 // Requests are made directly from the browser, without credentials.
 
@@ -45,16 +45,30 @@ function plainText(html) {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function summariseWork(work) {
-  const names = (work.author || []).map((a) => a.family || a.name || a.literal).filter(Boolean);
+// Converts a Crossref or doi.org record into the fields stored for a publication
+// (see `Publication` in pydatalab's models), plus its citation count if known.
+// `source` names the service the record came from.
+function toPublication(work, source) {
   return {
     doi: work.DOI,
-    title: plainText(first(work.title)) || "(untitled)",
-    authors: names.length > 2 ? `${names[0]} et al.` : names.join(" & "),
-    journal: first(work["container-title"]) || work.publisher || "",
+    title: plainText(first(work.title)) || null,
+    authors: (work.author || []).map(({ family, given, name, literal }) =>
+      family ? { family, given } : { name: name || literal },
+    ),
+    container_title: first(work["container-title"]) || work.publisher || null,
     year: work.issued?.["date-parts"]?.[0]?.[0] || null,
+    volume: work.volume || null,
+    issue: work.issue || null,
+    page: work.page || null,
+    source,
     citations: work["is-referenced-by-count"] ?? null,
   };
+}
+
+// "Curie", "Curie & Bragg" or "Curie et al."
+export function formatAuthors(authors) {
+  const names = (authors || []).map((a) => a.family || a.name).filter(Boolean);
+  return names.length > 2 ? `${names[0]} et al.` : names.join(" & ");
 }
 
 const FIELD_QUERIES = {
@@ -130,7 +144,7 @@ function rankByRelevanceAndCitations(works) {
 // elsewhere are resolved through doi.org, which covers every registration agency.
 async function lookupDOI(doi, signal) {
   let response = await fetch(`${CROSSREF_API_URL}/works/${encodeURIComponent(doi)}`, { signal });
-  if (response.ok) return [summariseWork((await response.json()).message)];
+  if (response.ok) return [toPublication((await response.json()).message, "Crossref")];
   if (response.status !== 404) throw new Error(`Crossref lookup failed (${response.status})`);
 
   response = await fetch(`https://doi.org/${encodeURI(doi)}`, {
@@ -140,11 +154,10 @@ async function lookupDOI(doi, signal) {
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`DOI lookup failed (${response.status})`);
   // doi.org reports DOIs in capitals: keep the form that was asked for
-  return [summariseWork({ ...(await response.json()), DOI: doi })];
+  return [toPublication({ ...(await response.json()), DOI: doi }, "doi.org")];
 }
 
-// Returns up to ten `{doi, title, authors, journal, year, citations}` matching
-// the query. A DOI is looked up exactly; anything else is searched, narrowed to
+// Returns up to ten publications (see `toPublication`) matching the query. A DOI is looked up exactly; anything else is searched, narrowed to
 // any `author:` names, and ordered by citations (author-only searches) or by
 // relevance weighted by citations (anything else).
 export async function searchCrossref(query, { signal } = {}) {
@@ -156,7 +169,8 @@ export async function searchCrossref(query, { signal } = {}) {
   const params = new URLSearchParams({
     ...fields,
     rows: authors.length ? AUTHOR_CANDIDATES : CANDIDATES,
-    select: "DOI,title,author,issued,container-title,score,is-referenced-by-count",
+    select:
+      "DOI,title,author,issued,container-title,volume,issue,page,score,is-referenced-by-count",
     filter: [...SEARCH_FILTER, ...filters].join(","),
   });
   const response = await fetch(`${CROSSREF_API_URL}/works?${params}`, { signal });
@@ -168,5 +182,5 @@ export async function searchCrossref(query, { signal } = {}) {
   const ranked = authorOnly
     ? works.sort((a, b) => citations(b) - citations(a))
     : rankByRelevanceAndCitations(works);
-  return ranked.slice(0, ROWS).map(summariseWork);
+  return ranked.slice(0, ROWS).map((work) => toPublication(work, "Crossref"));
 }

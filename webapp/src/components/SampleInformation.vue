@@ -66,11 +66,8 @@
             />
           </div>
         </div>
-        <div v-if="!hiddenFields.includes('doi')" class="form-row">
-          <div class="form-group col-lg-12 col-sm-12">
-            <label for="samp-doi">DOI</label>
-            <DOIInput v-model="DOI" input-id="samp-doi" />
-          </div>
+        <div v-if="!hiddenFields.includes('publications')" class="form-row">
+          <PublicationsFormGroup v-model="Publications" class="col-12" />
         </div>
       </div>
       <div class="col-md-4">
@@ -112,7 +109,7 @@ import SubstanceInformation from "@/components/SubstanceInformation";
 import TableOfContents from "@/components/TableOfContents";
 import ItemRelationshipVisualization from "@/components/ItemRelationshipVisualization";
 import LocationInput from "@/components/LocationInput";
-import DOIInput from "@/components/DOIInput";
+import PublicationsFormGroup from "@/components/PublicationsFormGroup";
 import { getLocations } from "@/server_fetch_utils.js";
 
 export default {
@@ -129,7 +126,7 @@ export default {
     ToggleableGroupsFormGroup,
     ToggleableTagsFormGroup,
     LocationInput,
-    DOIInput,
+    PublicationsFormGroup,
   },
   props: {
     item_id: { type: String, required: true },
@@ -165,7 +162,7 @@ export default {
     Tags: createComputedSetterForItemField("tags"),
     Status: createComputedSetterForItemField("status"),
     Location: createComputedSetterForItemField("location"),
-    DOI: createComputedSetterForItemField("doi"),
+    Publications: createComputedSetterForItemField("publications"),
     enableTags() {
       return this.$store.state.serverInfo?.features?.tags ?? false;
     },

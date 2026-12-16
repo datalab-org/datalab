@@ -372,15 +372,18 @@ public/custom/
 
 ## External services used by the web app
 
-The DOI field on the sample page suggests matching publications as the user types.
-These are fetched by the user's browser directly from the public
+Samples can be linked to the publications that report them: "Add..." under the Publications heading on
+the sample page opens a search that suggests matching publications as the user types, and each one
+added is stored with the sample (DOI, title, authors, journal, year, volume, issue and pages; see the
+[`Publication`][pydatalab.models.traits.Publication] model) and shown as a badge that expands to
+its details and a link.
+The suggestions are fetched by the user's browser directly from the public
 [Crossref REST API](https://api.crossref.org) (no API key is required), so the text typed
-into this field is sent to Crossref.
+into the search is sent to Crossref.
 Searches can be narrowed with `author:`, `title:`, `journal:` and `year:` prefixes, e.g.
 `author:"John Goodenough" year:1980-1990 perovskite`.
 A DOI, `doi.org` link or arXiv identifier is looked up exactly; DOIs that Crossref does not hold
 (e.g. arXiv, Zenodo) are fetched from [doi.org](https://doi.org) instead.
-The field still accepts free text if these services cannot be reached.
 
 ## Config API Reference
 
