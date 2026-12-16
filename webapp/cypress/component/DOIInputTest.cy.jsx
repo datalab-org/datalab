@@ -40,6 +40,9 @@ describe("DOIInput", () => {
       body: {
         message: {
           ...WORKS[0],
+          title: [
+            "Li<sub>x</sub>CoO<sub>2</sub>\n (0&lt;x&lt;1) <script>window.injected = 1</script>",
+          ],
           "container-title": ["J. Examples"],
           issued: { "date-parts": [[2021]] },
         },
@@ -115,6 +118,9 @@ describe("DOIInput", () => {
     cy.get(".dropdown-item")
       .should("have.length", 1)
       .and("contain.text", "Smith & Jones · J. Examples · 2021 · cited by 5");
+    // markup in titles is reduced to its text, and nothing in it is run
+    cy.get(".dropdown-item span").should("have.text", "LixCoO2 (0<x<1) window.injected = 1");
+    cy.window().its("injected").should("be.undefined");
   });
 
   it("resolves DOIs that Crossref does not hold through doi.org", () => {

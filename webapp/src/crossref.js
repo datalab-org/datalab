@@ -37,15 +37,19 @@ export function extractDOI(text) {
 // Crossref gives titles as lists, doi.org (CSL JSON) as plain strings.
 const first = (value) => (Array.isArray(value) ? value[0] : value);
 
+// Titles can carry markup (<sub>, <i>...), entities and stray line breaks. The
+// browser's own parser reads out the text: the parsed document is inert (it
+// runs no scripts and loads nothing) and is never added to the page.
+function plainText(html) {
+  const text = new DOMParser().parseFromString(html || "", "text/html").body.textContent;
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function summariseWork(work) {
   const names = (work.author || []).map((a) => a.family || a.name || a.literal).filter(Boolean);
   return {
     doi: work.DOI,
-    // titles can carry markup (<sub>, <i>...) and stray line breaks
-    title: (first(work.title) || "(untitled)")
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
+    title: plainText(first(work.title)) || "(untitled)",
     authors: names.length > 2 ? `${names[0]} et al.` : names.join(" & "),
     journal: first(work["container-title"]) || work.publisher || "",
     year: work.issued?.["date-parts"]?.[0]?.[0] || null,
