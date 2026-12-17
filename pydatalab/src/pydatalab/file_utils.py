@@ -534,21 +534,37 @@ def get_file_info_by_id(file_id: str | ObjectId, update_if_live: bool = True) ->
     return file_info.model_dump()
 
 
-def update_uploaded_file(file: FileStorage, file_id: ObjectId, size_bytes: int | None = None):
+def update_uploaded_file(
+    file: FileStorage, file_id: ObjectId, item_id: str, size_bytes: int | None = None
+):
     """Replace the file with the given `file_id` with the new file object from the request.
 
     Parameters:
         file: The Flask file object in the request.
         file_id: The database ID of the file to update.
+        item_id: The ID of an item that the file is attached to, which the user must be able to edit.
         size_bytes: A hint for the file size in bytes, will be used to verify ahead of time whether
 
     Raises:
         NotModified: If the file content is the same as the existing file (as determined by matching hashes).
+        NotFound: If the file is not attached to the given item, or the user cannot edit the item.
 
     """
 
     last_modified = datetime.datetime.now(tz=datetime.timezone.utc).isoformat()
     file_collection = flask_mongo.db.files
+
+    # Having uploaded the file is not enough to replace it: the user may have since lost
+    # access to the item
+    if not flask_mongo.db.items.find_one(
+        {
+            "item_id": item_id,
+            "file_ObjectIds": file_id,
+            **get_default_permissions(user_only=True),
+        },
+        projection={"_id": 1},
+    ):
+        raise NotFound(f"No file {str(file_id)!r} found that the current user can edit.")
 
     hashes, size_bytes = compute_file_hashes_and_sizes(file)
 

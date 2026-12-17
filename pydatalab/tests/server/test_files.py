@@ -1,6 +1,9 @@
+import io
 import shutil
+from pathlib import Path
 
 import pytest
+from bson import ObjectId
 
 from pydatalab.config import CONFIG
 
@@ -363,3 +366,66 @@ def test_create_item_cannot_attach_other_users_file(
     response = another_client.get(f"/files/{file_id}/{filename}")
     assert response.status_code == 403
     response.close()
+
+
+def test_replace_file_requires_write_access_to_item(
+    client, another_client, another_user_id, database, default_filepath
+):
+    """Users can only replace files on items that they can currently edit, even if they
+    uploaded the file themselves."""
+
+    def _upload(cli, item_id, content, replace_file="null"):
+        return cli.post(
+            "/upload-file/",
+            buffered=True,
+            content_type="multipart/form-data",
+            data={
+                "item_id": item_id,
+                "file": [(io.BytesIO(content), "shared_file.txt")],
+                "type": "application/octet-stream",
+                "replace_file": replace_file,
+                "relativePath": "null",
+            },
+        )
+
+    item_id = "replace-file-shared-sample"
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": item_id})
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = another_client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "replace-file-other-sample"}
+    )
+    assert response.status_code == 201
+
+    # Share the item with another user, who uploads and then replaces a file
+    response = client.patch(
+        f"/items/{refcode}/permissions", json={"creators": [{"immutable_id": str(another_user_id)}]}
+    )
+    assert response.status_code == 200
+
+    response = _upload(another_client, item_id, b"original")
+    assert response.status_code == 201
+    file_id = response.json["file_id"]
+    location = Path(response.json["file_information"]["location"])
+
+    response = _upload(another_client, item_id, b"first edit", replace_file=file_id)
+    assert response.status_code == 201
+    assert location.read_bytes() == b"first edit"
+
+    # Stop sharing the item
+    response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
+    assert response.status_code == 200
+    assert another_client.get(f"/get-item-data/{item_id}").status_code == 404
+
+    # The file can no longer be replaced, including via another item or with identical content
+    for target, content in (
+        (item_id, b"second edit"),
+        ("replace-file-other-sample", b"second edit"),
+        (item_id, b"first edit"),
+    ):
+        response = _upload(another_client, target, content, replace_file=file_id)
+        assert response.status_code == 404
+
+    assert location.read_bytes() == b"first edit"
+    assert database.files.find_one({"_id": ObjectId(file_id)})["revision"] == 2
