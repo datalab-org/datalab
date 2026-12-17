@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import ItemGraph from "@/components/ItemGraph.vue";
 import { createStore } from "vuex";
 
@@ -194,6 +195,62 @@ describe("ItemGraph", () => {
     // elk cannot be interrupted: give the abandoned run time to finish, as Cypress
     // fails the test on any uncaught error from it
     cy.wait(1000);
+  });
+
+  describe("text filter", () => {
+    // ids of the nodes currently shown; asserted with should() so it retries past the
+    // filter's debounce
+    const visibleIds = () =>
+      Cypress.vueWrapper.vm.cy
+        .nodes(":visible")
+        .map((node) => node.id())
+        .sort();
+
+    it("shows matching nodes and their neighbours", () => {
+      mountGraph(mixedTypeGraph, { showOptions: true });
+      cy.get("#graph-filter").type("sm1");
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal(["SAMPLE1", "SM1"]);
+      });
+      cy.contains("1 match").should("be.visible");
+      getCyInstance().then((cyInstance) => {
+        expect(cyInstance.nodes(".filter-match").map((node) => node.id())).to.deep.equal(["SM1"]);
+      });
+    });
+
+    it("matches names and types case-insensitively", () => {
+      mountGraph(mixedTypeGraph, { showOptions: true });
+      cy.get("#graph-filter").type("FURNACE");
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal(["EQUIP1"]);
+      });
+      cy.get("#graph-filter").clear();
+      cy.get("#graph-filter").type("cells");
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal(["CELL1", "SAMPLE1"]);
+      });
+    });
+
+    it("restores the whole graph when cleared", () => {
+      mountGraph(mixedTypeGraph, { showOptions: true });
+      cy.get("#graph-filter").type("furnace");
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal(["EQUIP1"]);
+      });
+      cy.get("#graph-filter").clear();
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal(["CELL1", "EQUIP1", "SAMPLE1", "SM1"]);
+      });
+    });
+
+    it("reports when nothing matches", () => {
+      mountGraph(mixedTypeGraph, { showOptions: true });
+      cy.get("#graph-filter").type("no such item");
+      cy.contains("no matches").should("be.visible");
+      cy.wrap(null).should(() => {
+        expect(visibleIds()).to.deep.equal([]);
+      });
+    });
   });
 
   describe("layout algorithms", () => {
