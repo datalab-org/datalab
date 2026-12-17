@@ -841,10 +841,10 @@ def test_block_write_permissions(
     random_string,
 ):
     """Block writes are authorized via the parent item. Since #1951 read access
-    to the item is enough to update its blocks, and that must hold for a
-    referenced block just as it did for an embedded one; a user with no access
-    at all is still refused, as is a request without an `item_id`. Deletion
-    remains creator-only.
+    to the item is enough to *process* its blocks via `/update-block/`, but only
+    write access persists the result, and that must hold for a referenced block
+    just as it does for an embedded one; a user with no access at all is still
+    refused, as is a request without an `item_id`. Deletion remains creator-only.
     """
     sample_id, _, block_id = sample_with_block
 
@@ -857,12 +857,21 @@ def test_block_write_permissions(
     ]["immutable_id"]
 
     # The fixture sample grants the demo group (which `another_client` belongs
-    # to) read access, so this write is permitted and must land on the block
-    # document rather than being silently dropped.
+    # to) read access, so this request is processed and returned, but it is not
+    # written to the block document.
+    # Changed deliberately: this previously asserted that the group edit was
+    # saved, which let read-only (group or collection) users modify stored blocks.
     response = another_client.post("/update-block/", json={"block_data": block_data})
     assert response.status_code == 200, response.json
+    assert response.json["new_block_data"]["freeform_comment"] == "group edit"
+    assert database.blocks.find_one({"_id": immutable_id})["data"].get("freeform_comment") is None
+
+    # The item's creator can save the same change to the block document
+    block_data["freeform_comment"] = "creator edit"
+    response = admin_client.post("/update-block/", json={"block_data": block_data})
+    assert response.status_code == 200, response.json
     assert database.blocks.find_one({"_id": immutable_id})["data"]["freeform_comment"] == (
-        "group edit"
+        "creator edit"
     )
 
     # A user with no access to the item at all still cannot write its blocks

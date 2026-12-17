@@ -31,7 +31,11 @@ a real HTTP request (e.g. APScheduler jobs).
 
 
 def _process_block_async(
-    task_id: str, block_data: dict, event_data: dict | None, creator_id: str | None = None
+    task_id: str,
+    block_data: dict,
+    event_data: dict | None,
+    creator_id: str | None = None,
+    persist: bool = True,
 ):
     """Processes a block asynchronously in a background thread.
 
@@ -49,6 +53,8 @@ def _process_block_async(
     Block state is also persisted to the item's ``blocks_obj`` in the normal
     way via ``_save_block_to_db``, so the GridFS data is not the source of
     truth — just the transport mechanism for the immediate response.
+    When ``persist`` is ``False`` (the requesting user can read but not write
+    the item), the block is processed and returned but nothing is saved.
     """
     app_ctx = _app.app_context() if _app else contextlib.nullcontext()
     req_ctx = _app.test_request_context(method="POST") if _app else contextlib.nullcontext()
@@ -78,7 +84,7 @@ def _process_block_async(
             add_stage(f"Loading {block_type} block from database")
 
             stored_item = flask_mongo.db.items.find_one(
-                {"item_id": block_data["item_id"], **get_default_permissions(user_only=True)},
+                {"item_id": block_data["item_id"], **get_default_permissions(user_only=False)},
                 projection={f"blocks_obj.{block_data['block_id']}": 1},
             )
             stored_blocks = store.load_blocks_obj(stored_item or {})
@@ -93,8 +99,9 @@ def _process_block_async(
                 except NotImplementedError:
                     pass
 
-            add_stage("Saving block state to database")
-            _save_block_to_db(block)
+            if persist:
+                add_stage("Saving block state to database")
+                _save_block_to_db(block)
 
             add_stage("Generating visualization data")
             web_data = block.to_web()
@@ -103,8 +110,11 @@ def _process_block_async(
             block_data_bytes = json.dumps(web_data, cls=CustomJSONEncoder).encode("utf-8")
             bucket.upload_from_stream(task_id, block_data_bytes)
 
-            add_stage("Saving final results to database")
-            _save_block_to_db(block)
+            if persist:
+                add_stage("Saving final results to database")
+                _save_block_to_db(block)
+            else:
+                add_stage("Results not saved: read-only access to this item")
 
             LOGGER.info("Task %s: completed successfully", task_id)
             add_stage("Processing completed successfully", level="info")
@@ -336,7 +346,7 @@ def _save_block_to_db(block: DataBlock):
         match = {
             "item_id": block.data["item_id"],
             f"blocks_obj.{block.block_id}": {"$exists": True},
-            **get_default_permissions(user_only=False),
+            **get_default_permissions(user_only=True),
         }
         result = flask_mongo.db.items.update_one(match, update)
 
@@ -388,6 +398,18 @@ def update_block():
     )
     if not item:
         raise NotFound(f"Item {parent_match} not found or not accessible")
+
+    # Anyone who can read the item may process its blocks (e.g., to render them,
+    # or to try out different settings), but only those with write access to the
+    # item persist the result. This is a second query as read access (which also
+    # covers group and collection-inherited access) is broader than write access
+    # (creators, managers and, for inventory items, their groups).
+    can_write = (
+        flask_mongo.db.items.find_one(
+            {"item_id": item["item_id"], **get_default_permissions(user_only=True)}, {"_id": 1}
+        )
+        is not None
+    )
 
     # Re-point the payload at the item's current ID, so that the block (and any
     # plugin code that reads `self.data["item_id"]`) sees the current ID, and so
@@ -442,7 +464,7 @@ def update_block():
 
         task_scheduler.add_job(
             func=_process_block_async,
-            args=[task_id, block_data, event_data, creator_id],
+            args=[task_id, block_data, event_data, creator_id, can_write],
             job_id=task_id,
         )
 
@@ -462,14 +484,16 @@ def update_block():
             except NotImplementedError:
                 pass
 
-        # Save state from UI
-        _save_block_to_db(block)
+        # Save state from UI, if the user is allowed to
+        if can_write:
+            _save_block_to_db(block)
 
         # Reload the block with new UI state
         new_block_data = block.to_web()
 
         # Save results to DB
-        _save_block_to_db(block)
+        if can_write:
+            _save_block_to_db(block)
 
         return (
             jsonify(status="success", saved_successfully=True, new_block_data=new_block_data),

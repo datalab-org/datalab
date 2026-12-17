@@ -220,6 +220,152 @@ def test_block_permissions(client, admin_client, unauthenticated_client, default
     )
 
     assert read_access_response.status_code == 200
+    # The reader sees the processed result, but it is not saved to the item
+    assert read_access_response.json["new_block_data"]["freeform_comment"] == "User updated comment"
+    stored_blocks = admin_client.get(f"/get-item-data/{sample_id}").json["item_data"]["blocks_obj"]
+    assert stored_blocks[block_id]["freeform_comment"] == "Admin updated comment"
+
+
+def _setup_item_for_block_update(
+    database, admin_client, access, storage, owner_id, reader_id, group_id
+):
+    """Insert an item that `reader_id` can access in the given way, with a
+    single comment block stored in the given form, and return
+    `(item_id, block_id)`.
+
+    """
+    item_id = f"block-update-{access}-{storage}"
+    database.items.delete_many({"item_id": item_id})
+    database.collections.delete_many({"collection_id": f"coll-{item_id}"})
+
+    item = {
+        "item_id": item_id,
+        "refcode": f"test:{item_id}",
+        "type": "samples",
+        "creator_ids": [owner_id],
+        "group_ids": [],
+        "blocks_obj": {},
+        "display_order": [],
+    }
+
+    if access == "group":
+        item["group_ids"] = [group_id]
+    elif access == "collection":
+        collection_id = ObjectId()
+        database.collections.insert_one(
+            {
+                "_id": collection_id,
+                "collection_id": f"coll-{item_id}",
+                "type": "collections",
+                "creator_ids": [reader_id],
+            }
+        )
+        item["relationships"] = [
+            {"type": "collections", "immutable_id": collection_id, "relation": "is_part_of"}
+        ]
+    elif access == "creatorless":
+        item["creator_ids"] = []
+    elif access == "creator":
+        item["creator_ids"] = [owner_id, reader_id]
+    elif access == "inventory_group":
+        item["type"] = "starting_materials"
+        item["group_ids"] = [group_id]
+    elif access == "inventory_ungrouped":
+        item["type"] = "starting_materials"
+    else:
+        raise ValueError(access)
+
+    if storage == "embedded":
+        block_id = f"blk{access}".replace("_", "")
+        item["blocks_obj"][block_id] = {
+            "blocktype": "comment",
+            "block_id": block_id,
+            "item_id": item_id,
+            "freeform_comment": "Original comment",
+        }
+        item["display_order"] = [block_id]
+        database.items.insert_one(item)
+        return item_id, block_id
+
+    # Referenced (separated) blocks are created through the API
+    database.items.insert_one(item)
+    response = admin_client.post(
+        "/add-data-block/", json={"block_type": "comment", "item_id": item_id, "index": 0}
+    )
+    assert response.status_code == 200, response.json
+    block_id = response.json["new_block_obj"]["block_id"]
+    response = admin_client.post(
+        "/update-block/",
+        json={
+            "block_data": {
+                "block_id": block_id,
+                "item_id": item_id,
+                "blocktype": "comment",
+                "freeform_comment": "Original comment",
+            }
+        },
+    )
+    assert response.status_code == 200, response.json
+    from pydatalab.blocks.store import is_block_reference
+
+    assert is_block_reference(database.items.find_one({"item_id": item_id})["blocks_obj"][block_id])
+    return item_id, block_id
+
+
+@pytest.mark.parametrize("storage", ["embedded", "referenced"])
+@pytest.mark.parametrize(
+    "access, should_save",
+    [
+        ("group", False),
+        ("collection", False),
+        ("creatorless", False),
+        ("creator", True),
+        ("inventory_group", True),
+        ("inventory_ungrouped", True),
+    ],
+)
+def test_block_updates_only_saved_with_write_access(
+    access,
+    should_save,
+    storage,
+    app,
+    client,
+    admin_client,
+    database,
+    another_user_id,
+    user_id,
+    group_id,
+):
+    """Users who can read an item (through a group, a collection, or because it has no
+    creators) can process its blocks, but only users with write access (creators, and
+    group members for inventory items) have the result saved to the database.
+
+    """
+    item_id, block_id = _setup_item_for_block_update(
+        database, admin_client, access, storage, another_user_id, user_id, group_id
+    )
+
+    response = client.post(
+        "/update-block/",
+        json={
+            "block_data": {
+                "block_id": block_id,
+                "item_id": item_id,
+                "blocktype": "comment",
+                "freeform_comment": "Reader comment",
+            }
+        },
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["new_block_data"]["freeform_comment"] == "Reader comment"
+
+    with app.test_request_context():
+        from pydatalab.blocks.store import load_blocks_obj
+
+        stored = load_blocks_obj(database.items.find_one({"item_id": item_id}))[block_id]
+
+    expected = "Reader comment" if should_save else "Original comment"
+    assert stored["freeform_comment"] == expected
 
 
 def test_add_block_to_nonexistent_item(admin_client):

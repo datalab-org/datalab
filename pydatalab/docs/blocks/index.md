@@ -42,6 +42,13 @@ The server overwrites `self.data["item_id"]` with the item's current ID before t
 block is processed, so block code may rely on it during a request, but it should not
 be stored elsewhere as a long-lived reference to the item.
 
+Anyone who can read an item (including via a group, a collection, or because the item
+has no creators) can call `/update-block/` on its blocks, e.g., so that blocks can be
+rendered for viewers, or so that they can try out different settings.
+The result is only saved to the database if the user also has write access to the item
+(i.e., they are one of its creators, or, for inventory items, a member of one of its groups
+or any user if it has no groups); otherwise the processed block is returned but not stored.
+
 ## Creating a new block
 
 To create a new block type:
