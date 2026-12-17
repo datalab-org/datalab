@@ -47,7 +47,7 @@ version_scheme = "post-release"
 
 [project.optional-dependencies]
 server = [
-    "Flask ~= 3.0",
+    "Flask ~= 3.1",
     "Flask-Login ~= 0.6",
     "Flask-Cors ~= 6.0",
     "Flask-Dance ~= 7.1",

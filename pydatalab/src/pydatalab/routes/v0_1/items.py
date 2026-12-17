@@ -27,6 +27,7 @@ from pydatalab.blocks import store as block_store
 from pydatalab.config import CONFIG
 from pydatalab.feature_flags import FEATURE_FLAGS
 from pydatalab.logger import LOGGER
+from pydatalab.login import is_tool_access_token_user
 from pydatalab.models import (
     BUILTIN_ITEM_TYPES,
     ITEM_MODELS,
@@ -1101,6 +1102,11 @@ def issue_physical_token(refcode: str):
 
     """
 
+    if is_tool_access_token_user(current_user):
+        raise Forbidden(
+            "A tool's temporary access cannot be used to create long-lived access to an item."
+        )
+
     if len(refcode.split(":")) != 2:
         refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
 
@@ -2082,7 +2088,7 @@ def save_item():
 
 @ITEMS.route("/items/<refcode>/access-token-info", methods=["GET"])
 def get_access_token_info(refcode: str):
-    """Get information about existing access token for this item (if any).
+    """Get information about the existing item access token, if any.
 
     Returns token info (with masked token) if user has permissions to this item.
     """
