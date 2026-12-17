@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import hashlib
 import json
 import logging
@@ -187,7 +188,26 @@ class ServerConfig(BaseSettings):
         description="The path to the log file to use for the server and all associated processes (e.g., invoke tasks)",
     )
 
-    DEBUG: bool = Field(True, description="Whether to enable debug-level logging in the server.")
+    LOG_FORMAT: Literal["pretty", "json"] = Field(
+        "pretty",
+        description=(
+            "The format of the server logs written to the console. "
+            "`'pretty'` (default) writes coloured, human-readable lines to stderr; "
+            "`'json'` writes one JSON object per line to stdout, for collection by a log "
+            "aggregator (e.g., Grafana Loki). Any `LOG_FILE` is always written in plain text. "
+            "Must be set via the environment (`PYDATALAB_LOG_FORMAT`) or the config file, "
+            "as logging is configured when the server first starts."
+        ),
+    )
+
+    DEBUG: bool = Field(
+        False,
+        description=(
+            "Whether to enable debug-level logging in the server. "
+            "Off by default, as debug logs are voluminous; the development server "
+            "(`invoke dev.serve`) enables it unless `PYDATALAB_DEBUG` is set."
+        ),
+    )
 
     IDENTIFIER_PREFIX: str = Field(
         None,
