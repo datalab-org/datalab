@@ -206,6 +206,87 @@ def test_group_permissions(client, another_client, user_id, another_user_id, gro
     assert another_client.get(f"/items/{refcode}").status_code == 404
 
 
+def test_deactivated_user_loses_group_access(
+    client, another_client, deactivated_client, database, deactivated_user_id, group_id
+):
+    """Deactivated accounts keep their group memberships (so they can be reactivated), but
+    those memberships no longer grant read access to group-shared or group-restricted items."""
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "sample-shared-with-deactivated-group"}
+    )
+    assert response.status_code == 201
+    sample_refcode = response.json["sample_list_entry"]["refcode"]
+    response = client.patch(
+        f"/items/{sample_refcode}/permissions",
+        json={"groups": [{"immutable_id": str(group_id)}]},
+    )
+    assert response.status_code == 200
+
+    response = client.post(
+        "/new-sample/",
+        json={
+            "type": "equipment",
+            "item_id": "equipment-restricted-to-deactivated-group",
+            "groups": [{"immutable_id": str(group_id)}],
+        },
+    )
+    assert response.status_code == 201
+    equipment_refcode = response.json["sample_list_entry"]["refcode"]
+
+    database.users.update_one(
+        {"_id": deactivated_user_id}, {"$set": {"groups": [{"immutable_id": group_id}]}}
+    )
+    try:
+        for refcode in (sample_refcode, equipment_refcode):
+            # Active group members can still read the items
+            assert another_client.get(f"/items/{refcode}").status_code == 200
+            # but the deactivated group member cannot
+            assert deactivated_client.get(f"/items/{refcode}").status_code == 404
+
+        # Reactivating the account restores access via the retained membership
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "active"}}
+        )
+        for refcode in (sample_refcode, equipment_refcode):
+            assert deactivated_client.get(f"/items/{refcode}").status_code == 200
+    finally:
+        database.users.update_one(
+            {"_id": deactivated_user_id},
+            {"$set": {"account_status": "deactivated"}, "$unset": {"groups": ""}},
+        )
+
+
+def test_deactivated_manager_loses_managed_access(
+    another_client, deactivated_client, database, deactivated_user_id, another_user_id
+):
+    """Deactivated accounts keep their management relationships (so they can be reactivated),
+    but no longer get read access to the items of the users they manage."""
+    response = another_client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "sample-of-managed-user"}
+    )
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    database.users.update_one(
+        {"_id": another_user_id}, {"$addToSet": {"managers": deactivated_user_id}}
+    )
+    try:
+        assert deactivated_client.get(f"/items/{refcode}").status_code == 404
+
+        # Reactivating the account restores access via the retained relationship
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "active"}}
+        )
+        assert deactivated_client.get(f"/items/{refcode}").status_code == 200
+    finally:
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "deactivated"}}
+        )
+        database.users.update_one(
+            {"_id": another_user_id}, {"$pull": {"managers": deactivated_user_id}}
+        )
+
+
 def test_group_restricted_inventory(client, another_client, unverified_client, group_id):
     """Inventory items are open to all by default, but can be restricted to groups,
     in which case group members can both read and edit them, and others cannot see them."""
