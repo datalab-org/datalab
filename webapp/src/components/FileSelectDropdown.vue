@@ -22,6 +22,7 @@
       <BlockFileUploadButton
         :extensions="extensions"
         :accepts-file="isAvailable"
+        :multiple="false"
         @uploaded="(file_ids) => selectFile(file_ids[0])"
       />
     </div>

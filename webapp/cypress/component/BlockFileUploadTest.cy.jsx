@@ -126,8 +126,48 @@ describe("Uploading files from a block file picker", () => {
     mountPicker(FileSelectDropdown, { store, uploader });
     cy.get("[data-testid=block-file-upload-button]").click();
     cy.wrap(uploader).should("have.been.calledOnce");
-    cy.wrap(uploader).its("firstCall.args.0.note").should("contain", "Accepted file types: .xy");
+    cy.wrap(uploader)
+      .its("firstCall.args.0.note")
+      .should("contain", "Accepted file types: .xy")
+      .and("contain", "The first accepted file will be selected");
     cy.get("@update").should("have.been.calledOnceWithExactly", "f2");
+  });
+
+  it("does not attach files whose upload finishes after the picker is gone", () => {
+    const store = createItemStore(existing);
+    let onUploaded = null;
+    const uploader = cy.stub().callsFake((options) => {
+      onUploaded = options.onUploaded;
+      return Promise.resolve();
+    });
+    const onUpdate = cy.spy().as("update");
+    cy.mount(FileMultiSelect, {
+      props: {
+        item_id: ITEM_ID,
+        block_id: BLOCK_ID,
+        extensions: [".xy"],
+        modelValue: [],
+        "onUpdate:modelValue": onUpdate,
+      },
+      global: {
+        plugins: [store],
+        stubs: { "font-awesome-icon": true },
+        provide: { openBlockFileUpload: uploader },
+      },
+    }).then(({ wrapper }) => {
+      cy.get("[data-testid=block-file-upload-button]").click();
+      cy.wrap(uploader)
+        .should("have.been.calledOnce")
+        .then(() => {
+          wrapper.unmount();
+          store.commit("addFileToSample", {
+            file_id: "f2",
+            file_info: { immutable_id: "f2", name: "new.xy" },
+          });
+          onUploaded(["f2"]);
+        });
+      cy.get("@update").should("not.have.been.called");
+    });
   });
 
   it("adds uploaded files to the end of a multi-file selection", () => {

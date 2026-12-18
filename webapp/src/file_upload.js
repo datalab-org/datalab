@@ -23,7 +23,8 @@ const uploadTargetsByUppy = new WeakMap();
  * @param {Uppy} uppy - An Uppy instance created by `setupUppy`.
  * @param {Object} options
  * @param {function(Array<string>): void} [options.onUploaded] - Called with the IDs of the
- *   files uploaded while the dashboard was opened this way, once they are on the item.
+ *   files whose upload was started while the dashboard was opened this way, once they are
+ *   on the item.
  * @param {string} [options.note] - A note to show in the dashboard, e.g. accepted file types.
  */
 export function openUploadDashboard(uppy, { onUploaded = null, note = null } = {}) {
@@ -110,7 +111,10 @@ export default async function setupUppy(item_id, trigger_selector, reactive_file
       item_id: currentItemId,
       replace_file: matching_file_id,
     });
-    uploadTargets.assign(file.id);
+  });
+
+  uppy.on("upload", (uploadID, files) => {
+    files.forEach((file) => uploadTargets.assign(file.id));
   });
 
   uppy.on("file-removed", (file) => uploadTargets.release(file.id));

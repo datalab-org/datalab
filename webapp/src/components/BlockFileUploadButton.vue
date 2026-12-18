@@ -31,15 +31,30 @@ export default {
       type: Function,
       default: () => true,
     },
+    multiple: {
+      type: Boolean,
+      default: true,
+    },
   },
   emits: ["uploaded"],
+  data() {
+    return {
+      isUnmounted: false,
+    };
+  },
   computed: {
     acceptedNote() {
       const accepted = this.extensions.filter((extension) => extension);
+      const attachment = this.multiple
+        ? "Files will be attached to this block."
+        : "The first accepted file will be selected in this block.";
       return accepted.length
-        ? `Files will be attached to this block. Accepted file types: ${accepted.join(", ")}`
-        : "Files will be attached to this block.";
+        ? `${attachment} Accepted file types: ${accepted.join(", ")}`
+        : attachment;
     },
+  },
+  beforeUnmount() {
+    this.isUnmounted = true;
   },
   methods: {
     async openUpload() {
@@ -53,6 +68,15 @@ export default {
       }
     },
     handleUploaded(file_ids) {
+      if (this.isUnmounted) {
+        DialogService.alert({
+          type: "warning",
+          title: "Files not attached",
+          message:
+            "The uploaded files were added to this item, but the block they were uploaded from is no longer shown, so they were not attached to it.",
+        });
+        return;
+      }
       const accepted = file_ids.filter((file_id) => this.acceptsFile(file_id));
       if (accepted.length < file_ids.length) {
         DialogService.alert({
