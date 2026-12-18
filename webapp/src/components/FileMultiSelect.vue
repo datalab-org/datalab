@@ -83,9 +83,9 @@
       </div>
 
       <div class="listbox">
-        <div class="listbox-header">
-          <label :for="`selected-${block_id}`">Selected Files (Ordered):</label>
-        </div>
+        <label :for="`selected-${block_id}`" class="listbox-header"
+          >Selected Files (Ordered):</label
+        >
         <ul
           :id="`selected-${block_id}`"
           class="list-group file-list"
