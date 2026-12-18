@@ -5,7 +5,14 @@
     >
     <div class="dual-listbox-container">
       <div class="listbox">
-        <label :for="`available-${block_id}`">Available Files:</label>
+        <div class="listbox-header">
+          <label :for="`available-${block_id}`">Available Files:</label>
+          <BlockFileUploadButton
+            :extensions="extensions"
+            :accepts-file="isSelectable"
+            @uploaded="addUploadedFiles"
+          />
+        </div>
         <ul
           :id="`available-${block_id}`"
           class="list-group file-list"
@@ -76,7 +83,9 @@
       </div>
 
       <div class="listbox">
-        <label :for="`selected-${block_id}`">Selected Files (Ordered):</label>
+        <div class="listbox-header">
+          <label :for="`selected-${block_id}`">Selected Files (Ordered):</label>
+        </div>
         <ul
           :id="`selected-${block_id}`"
           class="list-group file-list"
@@ -130,10 +139,12 @@
 </template>
 
 <script>
+import BlockFileUploadButton from "@/components/BlockFileUploadButton.vue";
 import { updateBlockFromServer } from "@/server_fetch_utils.js"; // Assuming this path is correct
 
 export default {
   name: "FileMultiSelect",
+  components: { BlockFileUploadButton },
   props: {
     modelValue: {
       // Now expects an array of file IDs
@@ -307,6 +318,17 @@ export default {
       this.selectedSelected = null;
       this.selectedSelectedIndex = -1;
     },
+    isSelectable(file_id) {
+      return (
+        this.all_available_file_ids.includes(file_id) && !this.excludeFileIds.includes(file_id)
+      );
+    },
+    addUploadedFiles(file_ids) {
+      const newFileIds = file_ids.filter((file_id) => !this.selectedFileIds.includes(file_id));
+      if (newFileIds.length > 0) {
+        this.emitUpdate([...this.selectedFileIds, ...newFileIds]);
+      }
+    },
     addAllAvailable() {
       if (this.availableFiles.length === 0) return;
 
@@ -412,6 +434,19 @@ export default {
 .listbox {
   flex: 1; /* Allow listboxes to grow */
   min-width: 15rem; /* Minimum width */
+}
+
+.listbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.9rem;
+  margin-bottom: 0.25rem;
+}
+
+.listbox-header label {
+  margin-bottom: 0;
 }
 
 .file-list {

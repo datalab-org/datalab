@@ -12,6 +12,26 @@ import store from "@/store/index.js";
 import { construct_headers, getApiConfig } from "@/server_fetch_utils.js";
 
 import { API_URL } from "@/resources.js";
+import { createUploadTargets } from "@/upload_targets.js";
+
+const uploadTargetsByUppy = new WeakMap();
+
+/**
+ * Open the upload dashboard on behalf of a block, so that the files uploaded from it
+ * are attached to the item as usual and then handed to `onUploaded`.
+ *
+ * @param {Uppy} uppy - An Uppy instance created by `setupUppy`.
+ * @param {Object} options
+ * @param {function(Array<string>): void} [options.onUploaded] - Called with the IDs of the
+ *   files uploaded while the dashboard was opened this way, once they are on the item.
+ * @param {string} [options.note] - A note to show in the dashboard, e.g. accepted file types.
+ */
+export function openUploadDashboard(uppy, { onUploaded = null, note = null } = {}) {
+  const dashboard = uppy.getPlugin("Dashboard");
+  uploadTargetsByUppy.get(uppy)?.open(onUploaded);
+  dashboard.setOptions({ note });
+  dashboard.openModal();
+}
 // file-upload loaded
 
 /**
@@ -39,6 +59,9 @@ export default async function setupUppy(item_id, trigger_selector, reactive_file
       maxFileSize: maxFileSize,
     },
   });
+
+  const uploadTargets = createUploadTargets();
+  uploadTargetsByUppy.set(uppy, uploadTargets);
 
   let headers = construct_headers();
   uppy
@@ -87,6 +110,14 @@ export default async function setupUppy(item_id, trigger_selector, reactive_file
       item_id: currentItemId,
       replace_file: matching_file_id,
     });
+    uploadTargets.assign(file.id);
+  });
+
+  uppy.on("file-removed", (file) => uploadTargets.release(file.id));
+
+  uppy.on("dashboard:modal-closed", () => {
+    uploadTargets.close();
+    uppy.getPlugin("Dashboard").setOptions({ note: null });
   });
 
   uppy.on("restriction-failed", (file, error) => {
@@ -145,6 +176,10 @@ export default async function setupUppy(item_id, trigger_selector, reactive_file
         });
       }
     });
+
+    uploadTargets.settle(
+      result.successful.map((f) => ({ uploadId: f.id, fileId: f.response.body.file_id })),
+    );
 
     if (result.failed.length > 0) {
       console.warn(`${result.failed.length} file(s) failed to upload`);
