@@ -253,6 +253,29 @@ class DataBlock:
             exclude_none=True,
         )
 
+    def get_block_file(self, file_id: str, update_if_live: bool = True) -> dict[str, Any]:
+        """Look up a file attached to this block's item.
+
+        Blocks should always use this rather than looking up files directly. A block runs as
+        whoever is viewing its item, so a block that could read any file the viewer can access
+        could copy files from other items into this one, where other users could see them.
+
+        Parameters:
+            file_id: The database ID of the file.
+            update_if_live: Whether to first sync the file from its remote copy, if it has one.
+
+        Raises:
+            OSError: If the file is not attached to this block's item, or the current user
+                cannot access it.
+
+        Returns:
+            The stored file information.
+
+        """
+        from pydatalab.file_utils import _get_item_file_info
+
+        return _get_item_file_info(file_id, self.data["item_id"], update_if_live=update_if_live)
+
     def to_web(self) -> dict[str, Any]:
         """Returns a JSON serializable dictionary to render the data block on the web."""
         block_errors = []

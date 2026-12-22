@@ -54,14 +54,12 @@ class MediaBlock(DataBlock):
     def encode_tiff(self):
         from PIL import Image
 
-        from pydatalab.file_utils import get_file_info_by_id
-
         if "file_id" not in self.data:
             LOGGER.warning("ImageBlock.encode_tiff(): No file set in the DataBlock")
             return
         if not self.data.get("b64_encoded_image"):
             self.data["b64_encoded_image"] = {}
-        file_info = get_file_info_by_id(self.data["file_id"], update_if_live=True)
+        file_info = self.get_block_file(self.data["file_id"], update_if_live=True)
         ext = os.path.splitext(file_info["location"].split("/")[-1])[-1].lower()
         if ext in (".tif", ".tiff"):
             im = Image.open(file_info["location"])
@@ -91,9 +89,7 @@ class TabularDataBlock(DataBlock):
     def _load(self) -> "pd.DataFrame":
         if "file_id" not in self.data:
             return
-        from pydatalab.file_utils import get_file_info_by_id
-
-        file_info = get_file_info_by_id(self.data["file_id"], update_if_live=True)
+        file_info = self.get_block_file(self.data["file_id"], update_if_live=True)
 
         return self.load(file_info["location"])
 
