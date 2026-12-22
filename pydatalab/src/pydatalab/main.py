@@ -220,6 +220,19 @@ def create_app(
         request_id_var.set(uuid4().hex[:8])
         g.start_time = time.perf_counter()
 
+    @app.before_request
+    def limit_request_body_size():
+        """Only allow request bodies up to `MAX_CONTENT_LENGTH` on views that handle
+        file uploads; everything else (e.g., JSON, which is read fully into memory)
+        is limited to the much smaller `MAX_JSON_CONTENT_LENGTH`.
+
+        """
+        view_func = app.view_functions.get(request.endpoint) if request.endpoint else None
+        if not getattr(view_func, "_allow_large_request_body", False):
+            request.max_content_length = min(
+                CONFIG.MAX_JSON_CONTENT_LENGTH, app.config["MAX_CONTENT_LENGTH"]
+            )
+
     @app.after_request
     def log_request(response):
         """Write a single access log line per request handled."""
