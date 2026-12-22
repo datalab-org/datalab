@@ -124,3 +124,60 @@ def test_magic_link_token_errors(unauthenticated_client, database):
         (f"/login/email?token={no_expiry}", "Token is not valid"),
     ):
         _assert_error(unauthenticated_client.get(url), 400, "BadRequest", message)
+
+
+def test_request_body_size_limits(app, client, unauthenticated_client, monkeypatch):
+    """Bodies on non-upload routes (e.g., JSON, which is read fully into memory) are limited
+    to `MAX_JSON_CONTENT_LENGTH`; only file uploads may use the larger `MAX_CONTENT_LENGTH`."""
+    monkeypatch.setattr(CONFIG, "MAX_JSON_CONTENT_LENGTH", 1024)
+    large_json = {"email": "test@example.com", "padding": ["x"] * 1024}
+
+    # Anonymous routes are rejected before the body is parsed
+    _assert_error(
+        unauthenticated_client.post("/login/magic-link", json=large_json),
+        413,
+        "RequestEntityTooLarge",
+        "Request body is too large",
+    )
+    # ...as are authenticated JSON routes
+    _assert_error(
+        client.post(
+            "/new-sample/", json={"type": "samples", "item_id": "size-limit", **large_json}
+        ),
+        413,
+        "RequestEntityTooLarge",
+        "Request body is too large",
+    )
+
+    # Small JSON bodies are fine
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "size-limit"})
+    assert response.status_code == 201, response.json
+
+    # File uploads larger than `MAX_JSON_CONTENT_LENGTH` still succeed
+    response = client.post(
+        "/upload-file/",
+        content_type="multipart/form-data",
+        data={
+            "item_id": "size-limit",
+            "file": (io.BytesIO(b"x" * 10_000), "large.txt"),
+            "replace_file": "null",
+        },
+    )
+    assert response.status_code == 201, response.json
+
+    # ...up to `MAX_CONTENT_LENGTH`
+    monkeypatch.setitem(app.config, "MAX_CONTENT_LENGTH", 2048)
+    _assert_error(
+        client.post(
+            "/upload-file/",
+            content_type="multipart/form-data",
+            data={
+                "item_id": "size-limit",
+                "file": (io.BytesIO(b"x" * 10_000), "large.txt"),
+                "replace_file": "null",
+            },
+        ),
+        413,
+        "RequestEntityTooLarge",
+        "Uploaded file is too large",
+    )

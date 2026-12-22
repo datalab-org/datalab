@@ -12,6 +12,7 @@ import pydatalab.mongo
 from pydatalab import file_utils
 from pydatalab.config import CONFIG
 from pydatalab.permissions import active_users_or_get_only, get_default_permissions
+from pydatalab.utils import allow_large_request_body
 
 FILES = Blueprint("files", __name__)
 
@@ -58,6 +59,7 @@ def get_file(file_id: str, filename: str):
 
 
 @FILES.route("/upload-file/", methods=["POST"])
+@allow_large_request_body
 def upload():
     """Upload a file to the server and save it to the database.
 

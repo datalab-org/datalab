@@ -4,6 +4,7 @@ anywhere in the package.
 """
 
 import datetime
+from collections.abc import Callable
 from json import JSONEncoder
 from math import ceil
 
@@ -68,3 +69,13 @@ class BSONProvider(DefaultJSONProvider):
     @staticmethod
     def default(o):
         return CustomJSONEncoder.default(o)
+
+
+def allow_large_request_body(func: Callable) -> Callable:
+    """Mark a view as accepting request bodies up to `MAX_CONTENT_LENGTH`
+    (e.g., file uploads, which are spooled to disk), rather than the much smaller
+    `MAX_JSON_CONTENT_LENGTH` applied to every other request.
+
+    """
+    func._allow_large_request_body = True  # type: ignore[attr-defined]
+    return func

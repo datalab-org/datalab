@@ -55,15 +55,23 @@ def render_unauthorised_user_template(exc: UserRegistrationForbidden) -> tuple[R
 
 
 def handle_large_file_exception(exc: RequestEntityTooLarge) -> tuple[Response, int]:
-    """Return a JSON response with a specific error message about file size."""
-    from pydatalab.config import CONFIG
+    """Return a JSON response with a specific error message about the request/file size."""
+    from flask import current_app, request
+
+    limit = request.max_content_length or 0
+    view_func = current_app.view_functions.get(request.endpoint) if request.endpoint else None
+    if getattr(view_func, "_allow_large_request_body", False):
+        message = f"""Uploaded file is too large.
+The maximum file size is {limit / 1024**3:.2f} GB.
+Contact your datalab administrator if you need to upload larger files."""
+    else:
+        message = f"""Request body is too large.
+The maximum request size for this endpoint is {limit / 1024**2:.2f} MiB."""
 
     response = {
         "title": exc.__class__.__name__,
         "status": "error",
-        "message": f"""Uploaded file is too large.
-The maximum file size is {CONFIG.MAX_CONTENT_LENGTH / 1024**3:.2f} GB.
-Contact your datalab administrator if you need to upload larger files.""",
+        "message": message,
     }
     return jsonify(response), 413
 
