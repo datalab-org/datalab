@@ -60,6 +60,7 @@ See the [plugin documentation](https://docs.datalab-org.io/en/latest/plugins/) t
 - No database migration is needed: existing blocks stay where they are, and only new blocks are written to the separate `blocks` collection.
 - The app container now reads its `VUE_APP_*` settings when it starts, checking them against a schema, so changing them no longer requires rebuilding the image.
 - The login page is now always enabled, and its configuration option has been removed ([#2129](https://github.com/datalab-org/datalab/pull/2129)).
+- Block plugins should read files with the new [`DataBlock.get_block_file`](https://docs.datalab-org.io/en/latest/blocks/#reading-files) method, which only finds files attached to the block's own item. `pydatalab.file_utils.get_file_info_by_id` is deprecated, but plugins that use it keep working for now.
 - `TESTING` mode no longer disables authentication.
 - Magic-link sign-in now requires `APP_URL` to be set to the address of your web app (see the [config docs](https://docs.datalab-org.io/en/latest/config/)).
 

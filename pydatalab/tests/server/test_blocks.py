@@ -1457,3 +1457,81 @@ def test_invalid_block_ids_rejected_on_item_creation(
     sample_data["blocks_obj"] = {bad_block_id: {"block_id": bad_block_id, "blocktype": "comment"}}
     response = admin_client.post("/new-sample/", json=sample_data)
     assert response.status_code == 400, response.json
+
+
+@pytest.mark.parametrize(
+    "block_type,folder,pattern",
+    [("cycle", "echem", "*.mpr"), ("tabular", "csv", "simple.csv")],
+)
+def test_block_cannot_use_files_from_other_items(
+    client, another_client, user_id, files_directory, example_data_dir, block_type, folder, pattern
+):
+    """Blocks run as whoever is viewing the item, so must not be able to read files from other
+    items that the viewer has access to, but that the author of the block may not."""
+    example_files = sorted((example_data_dir / folder).glob(pattern))
+    shared_id, other_id = f"shared-{block_type}", f"not-shared-{block_type}"
+
+    def _upload(cli, item_id, path):
+        with open(path, "rb") as f:
+            response = cli.post(
+                "/upload-file/",
+                buffered=True,
+                content_type="multipart/form-data",
+                data={
+                    "item_id": item_id,
+                    "file": [(f, path.name)],
+                    "type": "application/octet-stream",
+                    "replace_file": "null",
+                    "relativePath": "null",
+                },
+            )
+        assert response.status_code == 201
+        return response.json["file_id"]
+
+    # One user has an item that they have not shared
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": other_id})
+    assert response.status_code == 201
+    other_file_id = _upload(client, other_id, example_files[0])
+
+    # Another user shares an item with them, containing a block that refers to that file
+    response = another_client.post(
+        "/new-sample/",
+        json={
+            "type": "samples",
+            "item_id": shared_id,
+            "creators": [{"immutable_id": str(user_id)}],
+        },
+    )
+    assert response.status_code == 201
+    assert another_client.get(f"/get-item-data/{other_id}").status_code == 404
+    shared_file_id = _upload(another_client, shared_id, example_files[-1])
+
+    response = another_client.post(
+        "/add-data-block/", json={"block_type": block_type, "item_id": shared_id, "index": 0}
+    )
+    assert response.status_code == 200
+    block_data = response.json["new_block_obj"]
+    block_data["file_id"] = other_file_id
+    if block_type == "cycle":
+        block_data["mode"] = "multi"
+        block_data["file_ids"] = [shared_file_id, other_file_id]
+
+    # The block fails for both users, even though the first can read both files
+    for cli in (another_client, client):
+        response = cli.post("/update-block/", json={"block_data": block_data})
+        assert response.status_code == 200
+        web_block = response.json["new_block_data"]
+        assert "could not find file" in web_block["errors"][0]
+        assert not web_block.get("bokeh_plot_data")
+
+    # and nothing derived from the files was left next to the shared file
+    assert len(list((files_directory / shared_file_id).iterdir())) == 1
+
+    # The same block works with a file from its own item
+    block_data["file_id"] = shared_file_id
+    if block_type == "cycle":
+        block_data["file_ids"] = [shared_file_id]
+    response = client.post("/update-block/", json={"block_data": block_data})
+    assert response.status_code == 200
+    assert not response.json["new_block_data"].get("errors")
+    assert response.json["new_block_data"]["bokeh_plot_data"]

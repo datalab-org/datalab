@@ -7,7 +7,6 @@ from bokeh.models import HoverTool
 
 from pydatalab.blocks.base import DataBlock
 from pydatalab.bokeh_plots import DATALAB_BOKEH_THEME, selectable_axes_plot
-from pydatalab.file_utils import get_file_info_by_id
 
 from .utils import find_absorbance, parse_uvvis_txt
 
@@ -110,7 +109,7 @@ class UVVisBlock(DataBlock):
         else:
             file_info = []
             for file_id in self.data["selected_file_order"]:
-                file_info.append(get_file_info_by_id((file_id), update_if_live=True))
+                file_info.append(self.get_block_file((file_id), update_if_live=True))
 
             if len(file_info) < 2:
                 warnings.warn("Not enough files selected - at least 2 required")

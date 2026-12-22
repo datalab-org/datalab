@@ -54,11 +54,12 @@ or any user if it has no groups); otherwise the processed block is returned but 
 To create a new block type:
 
 1. Create a class that inherits from `DataBlock`
-2. Define the accepted file extensions and block metadata (descriptions will be used to populate the UI documentation automatically)-
-3. Implement data processing and visualization methods, with e.g., JSON-serialized Bokeh plots stored in the `self.data["bokeh_plot_data"]` attribute
-4. Any data to be stored in the database can be defined in the `self.data` attribute
-5. Register any event handlers using the `@event` decorator
-5. Add the block type to the `BLOCK_TYPES` registry
+2. Define the accepted file extensions and block metadata (descriptions will be used to populate the UI documentation automatically)
+3. Read the block's files with [`self.get_block_file(file_id)`][pydatalab.blocks.base.DataBlock.get_block_file], which returns the stored file information (including its `location` on disk), rather than looking files up in the database directly (see [below](#reading-files))
+4. Implement data processing and visualization methods, with e.g., JSON-serialized Bokeh plots stored in the `self.data["bokeh_plot_data"]` attribute
+5. Any data to be stored in the database can be defined in the `self.data` attribute
+6. Register any event handlers using the `@event` decorator
+7. Add the block type to the `BLOCK_TYPES` registry
 
 By default, a generic UI component will be used in the *datalab* interface that
 will make use of titles, descriptions, accepted file extensions to render a
@@ -68,6 +69,26 @@ will be called in turn, which will either load from scratch, or load cached data
 for that block.
 If a JSON-serialized Bokeh plot is found in the block's data, this will be
 rendered in the UI.
+
+### Reading files
+
+A block only ever works with files attached to its own item.
+[`get_block_file`][pydatalab.blocks.base.DataBlock.get_block_file] enforces this, and also
+syncs remote ("live") files before returning them:
+
+```python
+file_info = self.get_block_file(self.data["file_id"])
+df = pd.read_csv(file_info["location"])
+```
+
+For blocks that use several files, call it once per file ID, deciding for your block
+whether a missing file should skip that file or fail the whole block.
+
+Block code runs as whichever user is viewing the item, and anything it saves (plots,
+cached or merged data) can be seen by everyone who can view the item.
+Reading files any other way, e.g., with the deprecated
+`pydatalab.file_utils.get_file_info_by_id` or a direct database query, could let a block
+copy a file from another item that the viewer happens to have access to.
 
 ## Event system
 

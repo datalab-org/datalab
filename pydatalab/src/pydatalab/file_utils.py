@@ -472,8 +472,16 @@ def _check_and_sync_file(file_info: File, file_id: ObjectId) -> File:
     return file_info
 
 
+_warned_get_file_info_by_id = False
+
+
 def get_file_info_by_id(file_id: str | ObjectId, update_if_live: bool = True) -> dict[str, Any]:
     """Query the files collection for the given ID.
+
+    !!! warning "Deprecated"
+        Blocks should use
+        [`DataBlock.get_block_file`][pydatalab.blocks.base.DataBlock.get_block_file]
+        instead, which only finds files attached to the block's own item.
 
     If the `update_if_live` and the file has been updated on the
     remote since it was added to the database, then the new version
@@ -492,6 +500,14 @@ def get_file_info_by_id(file_id: str | ObjectId, update_if_live: bool = True) ->
             corresponding file does not exist on disk.
 
     """
+    # Not a `DeprecationWarning`: blocks show users any warnings raised while they run
+    global _warned_get_file_info_by_id
+    if not _warned_get_file_info_by_id:
+        LOGGER.warning(
+            "`get_file_info_by_id` is deprecated: blocks should use `DataBlock.get_block_file` instead"
+        )
+        _warned_get_file_info_by_id = True
+
     item_collection = flask_mongo.db.items
     file_id = ObjectId(file_id)
 
@@ -522,6 +538,55 @@ def get_file_info_by_id(file_id: str | ObjectId, update_if_live: bool = True) ->
     file_info = (
         [d for d in next(result)["files"] if str(d["_id"]) == str(file_id)][0] if result else None
     )
+
+    if not file_info:
+        raise OSError(f"could not find file with id: {file_id} in db")
+
+    file_info = File(**file_info)
+
+    if update_if_live and file_info.is_live:
+        file_info = _check_and_sync_file(file_info, file_id)
+
+    return file_info.model_dump()
+
+
+def _get_item_file_info(
+    file_id: str | ObjectId, item_id: str, update_if_live: bool = True
+) -> dict[str, Any]:
+    """Look up a file attached to the given item, if the current user can access the item.
+    Used by [`DataBlock.get_block_file`][pydatalab.blocks.base.DataBlock.get_block_file].
+
+    Raises:
+        OSError: If no such file is found.
+
+    """
+    item_collection = flask_mongo.db.items
+    file_id = ObjectId(file_id)
+
+    result = item_collection.aggregate(
+        [
+            {
+                "$match": {
+                    "item_id": item_id,
+                    "file_ObjectIds": {"$in": [file_id]},
+                    **get_default_permissions(user_only=False),
+                }
+            },
+            {"$limit": 1},
+            {
+                "$lookup": {
+                    "from": "files",
+                    "localField": "file_ObjectIds",
+                    "foreignField": "_id",
+                    "as": "files",
+                }
+            },
+            {"$project": {"files": 1}},
+        ]
+    )
+
+    item = next(result, None) or {"files": []}
+    file_info = next((d for d in item["files"] if d["_id"] == file_id), None)
 
     if not file_info:
         raise OSError(f"could not find file with id: {file_id} in db")

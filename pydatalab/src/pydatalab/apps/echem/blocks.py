@@ -11,7 +11,6 @@ from navani.bdf import build_bdf_df, save_bdf
 
 from pydatalab import bokeh_plots
 from pydatalab.blocks.base import DataBlock
-from pydatalab.file_utils import get_file_info_by_id
 from pydatalab.logger import LOGGER
 from pydatalab.mongo import flask_mongo
 
@@ -235,7 +234,7 @@ class CycleBlock(DataBlock):
         Returns the raw DataFrame and the BDF export path (or None if the source is already BDF
         or export failed).
         """
-        file_info = get_file_info_by_id(file_id, update_if_live=True)
+        file_info = self.get_block_file(file_id, update_if_live=True)
         filename = file_info["name"]
 
         if file_info.get("is_live"):
@@ -276,7 +275,7 @@ class CycleBlock(DataBlock):
         Cache paths are keyed by a hash of the file IDs so different combinations
         don't collide. Cache files are saved in the same directory as the first file.
         """
-        file_infos = [get_file_info_by_id(fid, update_if_live=True) for fid in file_ids]
+        file_infos = [self.get_block_file(fid, update_if_live=True) for fid in file_ids]
         for info in file_infos:
             self._get_file_extension(info["name"])
         locations = [Path(info["location"]) for info in file_infos]
@@ -433,7 +432,7 @@ class CycleBlock(DataBlock):
 
         # Single/multi mode gets a single dataframe - returned as a dict for consistency
         if self.data.get("mode") in ("multi", "single"):
-            file_info = get_file_info_by_id(file_ids[0], update_if_live=True)
+            file_info = self.get_block_file(file_ids[0], update_if_live=True)
             filename = file_info["name"]
             raw_df, cycle_summary_df, bdf_path, first_file_id = self._load(
                 file_ids=file_ids, reload=False
@@ -474,7 +473,7 @@ class CycleBlock(DataBlock):
             # TODO (ben smith) Currently can't load in different masses for different files in comparison mode
             for file in comparison_file_ids:
                 try:
-                    file_info = get_file_info_by_id(file, update_if_live=True)
+                    file_info = self.get_block_file(file, update_if_live=True)
                     filename = file_info["name"]
                     comparison_raw_df, comparison_cycle_summary_df, _, _ = self._load(
                         file_ids=[file], reload=False
