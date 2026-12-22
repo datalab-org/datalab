@@ -280,7 +280,7 @@ which only applies to file uploads.""",
     )
 
     MAX_BATCH_CREATE_SIZE: int = Field(
-        10_000,
+        100,
         description="Maximum number of items that can be created in a single batch operation.",
     )
 
