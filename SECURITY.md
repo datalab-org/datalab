@@ -132,7 +132,7 @@ Practices in place in this repository today:
 
 **Application hardening**
 - The Flask `SECRET_KEY` is checked for sufficient entropy at startup; the server refuses to run with a weak or absent key unless an explicit insecure-override environment variable is set.
-- Cross-origin access is split by credential type: the public API is readable from any origin using an explicit `DATALAB-API-KEY` header, while cookie-authenticated sessions are restricted to configured first-party origins.
+- Cross-origin access is split by credential type: the public API is readable from any origin using an explicit `DATALAB-API-KEY` header, while cookie-authenticated sessions are restricted to configured first-party origins. As CORS alone does not stop a browser from *sending* a cross-site request, the session cookie is also `SameSite=Lax` by default, and state-changing requests that are not authenticated with an API key are rejected if their `Origin` is neither the API's own nor that of `APP_URL`.
 - Uploaded filenames are sanitised before being written to disk.
 - Uploaded files are served with `X-Content-Type-Options: nosniff` and, other than PDFs, `Content-Security-Policy: sandbox`, so that scripts in them cannot run with the session of the user who opens them. Reverse proxies must not remove or replace these headers.
 - User-supplied SVG and Markdown are sanitised with DOMPurify before rendering.
@@ -157,6 +157,7 @@ The following are the deploying institution's responsibility:
 - **Database access.** MongoDB should be reachable only from the API container.
   Enable authentication on the database if it is reachable from anywhere else.
 - **Origin configuration.** Set `APP_URL` to the web app's URL so that cookie-authenticated requests are restricted to it.
+  If the web app and API are served from different sites (registrable domains), browsers will not send the `SameSite=Lax` session cookie to the API; such deployments must set `SESSION_COOKIE_SAMESITE=None` and serve both over HTTPS.
 - **Secrets.** Supply `PYDATALAB_SECRET_KEY` and any OAuth secrets from the environment or a secrets manager, never from a file in version control.
 - **Storage encryption.** Enable full-disk encryption on the host volume, and encrypt backup artifacts.
 Note the limits of this: it protects against a stolen disk or a leaked snapshot, and not at all against compromise of a running server, since the database decrypts transparently for anyone who can connect.

@@ -12,6 +12,7 @@ from flask import Flask, g, redirect, request, session, url_for
 from flask_compress import Compress
 from flask_cors import CORS
 from flask_login import current_user, logout_user
+from werkzeug.exceptions import Forbidden
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import pydatalab.mongo
@@ -178,6 +179,21 @@ def create_app(
             "from a different origin than this API."
         )
 
+    # CORS only controls which origins may *read* responses: it does not stop a browser
+    # from *sending* a "simple" cross-site request (e.g., a `multipart/form-data` form
+    # POST) with the ambient session cookie attached. Two further layers stop other
+    # sites from forging state-changing requests as a logged-in user (CSRF):
+    #
+    #   1. `SameSite=Lax` on the session cookie, so browsers do not attach it to
+    #      cross-site subrequests. The web app at `APP_URL` is normally same-site with
+    #      the API (e.g., `app.example.org` and `api.example.org`), so is unaffected.
+    #      Deployments serving the app and API from different sites must set
+    #      `SESSION_COOKIE_SAMESITE="None"` (which also requires HTTPS), and rely on (2).
+    #   2. An `Origin` check on unsafe methods for cookie-authenticated requests,
+    #      which holds regardless of cookie policy or browser.
+    if app.config.get("SESSION_COOKIE_SAMESITE") is None:
+        app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
     # Override the default provider with a version that can handle ObjectIDs and returns isofromat dates
     app.json = BSONProvider(app)
 
@@ -227,6 +243,44 @@ def create_app(
             extra={"source_override": source},
         )
         return response
+
+    # Registered after `assign_request_id` so that rejected requests are still logged
+    @app.before_request
+    def reject_cross_origin_state_changes():
+        """Reject state-changing requests sent by a browser from an origin other than
+        the API itself or the web app at `APP_URL`.
+
+        Requests authenticated with a `DATALAB-API-KEY` header are exempt: browsers
+        never attach that header on their own, so it cannot be forged cross-site.
+        Requests with neither an `Origin` nor a `Sec-Fetch-Site` header did not come
+        from a modern browser, and so cannot carry a forged session either.
+
+        """
+        if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
+            return None
+
+        if request.headers.get("DATALAB-API-KEY"):
+            return None
+
+        origin = request.headers.get("Origin")
+        if origin is not None:
+            # Compare only the host for the API's own origin, as `request.scheme` may be
+            # `http` behind a TLS-terminating proxy if `BEHIND_REVERSE_PROXY` is unset
+            if origin == credentialed_origin or urlparse(origin).netloc == request.host:
+                return None
+            LOGGER.warning(
+                "Rejected cross-origin %s %s from origin %r", request.method, request.path, origin
+            )
+            raise Forbidden("Cross-origin request rejected.")
+
+        # Without an `Origin` header, fall back to the browser's fetch metadata, if any
+        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            LOGGER.warning(
+                "Rejected cross-site %s %s without an Origin header", request.method, request.path
+            )
+            raise Forbidden("Cross-site request rejected.")
+
+        return None
 
     # Register any custom item models declared in the config so that they are
     # served via the generic item endpoints and appear in `/info/types`.
