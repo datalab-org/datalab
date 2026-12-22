@@ -1,5 +1,7 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import contextlib
 import json
+import time
 import traceback
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -67,6 +69,13 @@ def _process_block_async(
             {"task_id": task_id}, {"$push": {"spec.stages": stage.model_dump()}}
         )
 
+    start = time.perf_counter()
+    log_context = {
+        "task_id": task_id,
+        "block_type": block_data.get("blocktype"),
+        "item_id": block_data.get("item_id"),
+    }
+
     with app_ctx, req_ctx:
         if creator_id:
             user = get_by_id(str(creator_id))
@@ -74,7 +83,11 @@ def _process_block_async(
                 login_user(user)
 
         try:
-            LOGGER.info("Task %s: starting processing", task_id)
+            LOGGER.info(
+                "Task %s: starting processing",
+                task_id,
+                extra={**log_context, "task_status": TaskStatus.PROCESSING.value},
+            )
             flask_mongo.db.tasks.update_one(
                 {"task_id": task_id}, {"$set": {"status": TaskStatus.PROCESSING}}
             )
@@ -116,7 +129,15 @@ def _process_block_async(
             else:
                 add_stage("Results not saved: read-only access to this item")
 
-            LOGGER.info("Task %s: completed successfully", task_id)
+            LOGGER.info(
+                "Task %s: completed successfully",
+                task_id,
+                extra={
+                    **log_context,
+                    "task_status": TaskStatus.READY.value,
+                    "duration_ms": round(1000 * (time.perf_counter() - start), 3),
+                },
+            )
             add_stage("Processing completed successfully", level="info")
             flask_mongo.db.tasks.update_one(
                 {"task_id": task_id},
@@ -129,7 +150,16 @@ def _process_block_async(
             )
 
         except Exception as e:
-            LOGGER.exception("Task %s: failed with error: %s", task_id, e)
+            LOGGER.exception(
+                "Task %s: failed with error: %s",
+                task_id,
+                e,
+                extra={
+                    **log_context,
+                    "task_status": TaskStatus.ERROR.value,
+                    "duration_ms": round(1000 * (time.perf_counter() - start), 3),
+                },
+            )
             add_stage(
                 f"Error during processing: {str(e)}",
                 level="error",
