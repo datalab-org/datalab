@@ -2,6 +2,8 @@
 
 from hashlib import sha512
 
+import pytest
+
 
 def test_unverified_user_permissions(unverified_client):
     """Test permissions for an unverified user."""
@@ -1268,3 +1270,58 @@ def test_access_token_does_not_allow_writes(
     # ...but only if they could without it
     response = another_client.post(f"/items/{refcode}/save-version/?at={token}")
     assert response.status_code == 404, response.json
+
+
+@pytest.mark.parametrize("creator", ["0" * 24, "f" * 24, "deleted"])
+def test_unknown_creators_rejected_on_creation(client, database, creator):
+    """Creators given when creating an item or collection must be existing users, as they
+    must be when updating permissions."""
+    from bson import ObjectId
+
+    if creator == "deleted":
+        creator_id = ObjectId()
+        database.users.insert_one(
+            {"_id": creator_id, "display_name": "Deleted User", "account_status": "deleted"}
+        )
+        creator = str(creator_id)
+
+    name = f"unknown-creator-{creator}"
+    for item_type in ("samples", "equipment"):
+        response = client.post(
+            "/new-sample/",
+            json={"type": item_type, "item_id": name, "creators": [{"immutable_id": creator}]},
+        )
+        assert response.status_code == 400, response.json
+        assert "creator IDs not found" in response.json["message"]
+    assert database.items.find_one({"item_id": name}) is None
+
+    for key in ("immutable_id", "_id"):
+        response = client.put(
+            "/collections",
+            json={"data": {"collection_id": name, "additional_creators": [{key: creator}]}},
+        )
+        assert response.status_code == 400, response.json
+        assert "creator IDs not found" in response.json["message"]
+    assert database.collections.find_one({"collection_id": name}) is None
+
+
+def test_existing_users_accepted_as_creators_on_creation(
+    client, another_client, database, user_id, another_user_id
+):
+    creators = [{"immutable_id": str(another_user_id)}]
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "two-creators", "creators": creators}
+    )
+    assert response.status_code == 201, response.json
+    assert database.items.find_one({"item_id": "two-creators"})["creator_ids"] == [
+        user_id,
+        another_user_id,
+    ]
+    assert another_client.get("/get-item-data/two-creators").status_code == 200
+
+    response = client.put(
+        "/collections",
+        json={"data": {"collection_id": "two-creators", "additional_creators": creators}},
+    )
+    assert response.status_code == 201, response.json
+    assert another_client.get("/collections/two-creators").status_code == 200

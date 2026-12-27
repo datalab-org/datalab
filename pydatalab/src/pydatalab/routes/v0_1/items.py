@@ -37,7 +37,6 @@ from pydatalab.models import (
     is_item_type_available,
 )
 from pydatalab.models.items import Item
-from pydatalab.models.people import AccountStatus
 from pydatalab.models.relationships import RelationshipType
 from pydatalab.models.utils import (
     Constituent,
@@ -67,6 +66,7 @@ from pydatalab.permissions import (
     active_users_or_get_only,
     can_assign_groups,
     check_access_token,
+    check_creators_exist,
     get_default_permissions,
 )
 from pydatalab.tags import (
@@ -733,8 +733,9 @@ def _create_sample(
 
     # Check for initialised sharing options, e.g., groups and other creators
     if sample_dict.get("creators"):
-        for c in sample_dict["creators"]:
-            new_sample["creator_ids"].append(ObjectId(c["immutable_id"]))
+        additional_creator_ids = [ObjectId(c["immutable_id"]) for c in sample_dict["creators"]]
+        check_creators_exist(additional_creator_ids)
+        new_sample["creator_ids"].extend(additional_creator_ids)
 
     if sample_dict.get("groups"):
         new_sample["group_ids"] = []
@@ -966,23 +967,7 @@ def _process_item_permissions(
         )
 
     # Validate all creator IDs are present in the database
-    # Deleted users cannot be newly added as creators, but any already present are kept
-    if creator_ids:
-        found_creator_ids = [
-            d
-            for d in flask_mongo.db.users.find(
-                {
-                    "_id": {"$in": creator_ids},
-                    "$or": [
-                        {"account_status": {"$ne": AccountStatus.DELETED}},
-                        {"_id": {"$in": current_creator_ids}},
-                    ],
-                },
-                {"_id": 1},
-            )
-        ]
-        if len(found_creator_ids) != len(creator_ids):
-            raise BadRequest("One or more creator IDs not found in the database.")
+    check_creators_exist(creator_ids, current_creator_ids)
 
     if group_ids:
         # Validate all group IDs are present in the database

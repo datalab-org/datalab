@@ -6,7 +6,7 @@ from typing import Any
 from bson import ObjectId
 from flask import g, request
 from flask_login import current_user
-from werkzeug.exceptions import Forbidden, Unauthorized
+from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
 
 from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
@@ -332,6 +332,35 @@ def can_assign_groups(group_ids: list[ObjectId]) -> bool:
 
     user_group_ids = {group.immutable_id for group in current_user.person.groups or []}
     return set(group_ids) <= user_group_ids
+
+
+def check_creators_exist(
+    creator_ids: list[ObjectId], current_creator_ids: list[ObjectId] | None = None
+) -> None:
+    """Check that all of the given creator IDs belong to users in the database.
+
+    Deleted users cannot be newly added as creators, but any that are already present
+    (in `current_creator_ids`) can be kept.
+
+    Raises:
+        BadRequest: If any of the IDs do not match a user.
+
+    """
+    if not creator_ids:
+        return
+
+    found_creator_ids = flask_mongo.db.users.distinct(
+        "_id",
+        {
+            "_id": {"$in": creator_ids},
+            "$or": [
+                {"account_status": {"$ne": AccountStatus.DELETED}},
+                {"_id": {"$in": current_creator_ids or []}},
+            ],
+        },
+    )
+    if set(found_creator_ids) != set(creator_ids):
+        raise BadRequest("One or more creator IDs not found in the database.")
 
 
 def get_default_permissions(
