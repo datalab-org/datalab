@@ -1651,9 +1651,10 @@ export async function compareItemVersions(refcode, versionId1, versionId2) {
     });
 }
 
-export function invalidateToken(refcode) {
+export function invalidateToken(refcode, tokenId) {
   return fetch_post(`${API_URL}/items/${refcode}/invalidate-access-token`, {
-    token: "admin-invalidation",
+    // Without an ID, all of the item's tokens would be invalidated: null gives an error instead
+    token_id: tokenId ?? null,
   })
     .then(function (response_json) {
       if (response_json.status !== "success") {

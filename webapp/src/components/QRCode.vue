@@ -106,7 +106,7 @@
         <span class="spinner-border spinner-border-sm me-2" role="status"></span>
         Deleting...
       </span>
-      <span v-else> <i class="fas fa-trash me-1"></i>Delete Token </span>
+      <span v-else> <i class="fas fa-trash me-1"></i>Delete Tokens </span>
     </button>
   </div>
 
@@ -302,11 +302,11 @@ export default {
     },
     async invalidateToken() {
       const confirmed = await DialogService.confirm({
-        title: "Delete Public QR Code",
+        title: "Delete Public QR Codes",
         message:
-          "This will permanently invalidate the public QR code. Anyone with the current link will no longer be able to access this item. Are you sure?",
+          "This will permanently invalidate every public QR code and link for this item, including any that have already been printed or shared. Are you sure?",
         type: "warning",
-        confirmButtonText: "Delete Token",
+        confirmButtonText: "Delete Tokens",
         cancelButtonText: "Cancel",
       });
 

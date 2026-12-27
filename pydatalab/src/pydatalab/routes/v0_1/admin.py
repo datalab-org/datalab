@@ -3,6 +3,7 @@ import secrets
 
 import pymongo.errors
 from bson import ObjectId
+from bson.errors import InvalidId
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from werkzeug.exceptions import (
@@ -372,12 +373,26 @@ def delete_user(user_id: str):
 
 @ADMIN.route("/items/<refcode>/invalidate-access-token", methods=["POST"])
 def invalidate_access_token(refcode: str):
+    """Invalidate the access tokens of an item.
+
+    An item can have several active tokens. If the request body has a `token_id` (the
+    database ID given by `/access-tokens`), only that token is invalidated. Otherwise,
+    all of the item's active tokens are.
+
+    """
     if len(refcode.split(":")) != 2:
         refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
 
-    query = {"refcode": refcode, "active": True, "type": "access_token"}
+    query: dict = {"refcode": refcode, "active": True, "type": "access_token"}
 
-    response = flask_mongo.db.api_keys.update_one(
+    request_json = request.get_json() if request.get_data() else {}
+    if "token_id" in request_json:
+        try:
+            query["_id"] = ObjectId(request_json["token_id"] or "")
+        except (InvalidId, TypeError):
+            raise BadRequest("Invalid token ID.")
+
+    response = flask_mongo.db.api_keys.update_many(
         query,
         {
             "$set": {
@@ -388,7 +403,7 @@ def invalidate_access_token(refcode: str):
         },
     )
 
-    if response.modified_count == 1:
+    if response.modified_count > 0:
         return jsonify({"status": "success"}), 200
 
     raise NotFound("Token not found or already invalidated.")
