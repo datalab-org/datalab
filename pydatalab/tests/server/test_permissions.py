@@ -1213,3 +1213,58 @@ def test_invalidate_access_tokens(client, unauthenticated_client, admin_client, 
 
     assert admin_client.post(url).status_code == 200
     assert statuses() == [401, 401, 401, 401]
+
+
+def test_access_token_does_not_allow_writes(
+    client,
+    deactivated_client,
+    unverified_client,
+    unauthenticated_client,
+    another_client,
+    database,
+    deactivated_user_id,
+    unverified_user_id,
+):
+    """A valid item access token allows the item to be read, but must not let accounts that
+    are not active make changes, even if they are creators of the item."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "token-writes"})
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+    database.items.update_one(
+        {"refcode": refcode},
+        {"$push": {"creator_ids": {"$each": [deactivated_user_id, unverified_user_id]}}},
+    )
+    token = client.post(f"/items/{refcode}/issue-access-token").json["token"]
+    version_id = str(database.item_versions.find_one({"refcode": refcode})["_id"])
+
+    def snapshot():
+        return (
+            database.items.find_one({"refcode": refcode}),
+            list(database.item_versions.find({"refcode": refcode})),
+            list(database.api_keys.find({"refcode": refcode})),
+        )
+
+    before = snapshot()
+    for test_client in (deactivated_client, unverified_client, unauthenticated_client):
+        assert test_client.get(f"/items/{refcode}?at={token}").status_code == 200
+
+        for method, route, payload in (
+            ("PATCH", "permissions", {"creators": []}),
+            ("PUT", "permissions", {"creators": []}),
+            ("POST", "issue-access-token", None),
+            ("POST", "save-version/", None),
+            ("POST", "restore-version/", {"version_id": version_id}),
+            ("DELETE", f"versions/{version_id}/", None),
+        ):
+            url = f"/items/{refcode}/{route}?at={token}"
+            response = test_client.open(url, method=method, json=payload)
+            assert response.status_code == 401, (method, route, response.json)
+
+    assert snapshot() == before
+
+    # Active users can still write as normal when a token is also present
+    response = client.post(f"/items/{refcode}/save-version/?at={token}")
+    assert response.status_code == 200, response.json
+    # ...but only if they could without it
+    response = another_client.post(f"/items/{refcode}/save-version/?at={token}")
+    assert response.status_code == 404, response.json
