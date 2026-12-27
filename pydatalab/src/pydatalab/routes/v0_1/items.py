@@ -1555,9 +1555,11 @@ def restore_version(refcode):
     - refcode: Immutable identifier
     - _id: Database primary key
     - immutable_id: Database ObjectId reference
-    - creator_ids: Ownership/permissions information
+    - creator_ids and group_ids: Ownership/permissions information
     - file_ObjectIds: File attachments managed separately
     - version: Always increments forward to prevent collisions
+
+    Collection membership is also kept as it is now, as it gives access to the item.
     """
     if len(refcode.split(":")) != 2:
         refcode = f"{CONFIG.IDENTIFIER_PREFIX}:{refcode}"
@@ -1629,8 +1631,8 @@ def restore_version(refcode):
 
     # Store the relationships derived by the model (e.g., the parents of the items
     # referenced by synthesis constituents or custom fields), which an older snapshot may
-    # lack. Collection relationships are taken from the snapshot as is: without a
-    # `collections` key, the model would drop them.
+    # lack. Collection relationships are always those of the current item, as collections
+    # share the items inside them.
     if "relationships" in restored_data:
         restored_data["relationships"] = [
             rel
@@ -1638,7 +1640,11 @@ def restore_version(refcode):
                 "relationships", []
             )
             if rel.get("type") != "collections"
-        ] + [rel for rel in restored_data["relationships"] if rel.get("type") == "collections"]
+        ] + [
+            rel
+            for rel in current_item.get("relationships") or []
+            if rel.get("type") == "collections"
+        ]
 
     # Extract user information for hybrid storage approach
     user_id = None

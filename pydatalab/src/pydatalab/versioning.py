@@ -29,7 +29,7 @@ def apply_protected_fields(restored_data: dict, current_item: dict) -> dict:
     - refcode: Immutable identifier
     - _id: Database primary key
     - immutable_id: Database ObjectId reference
-    - creator_ids: Ownership/permissions information
+    - creator_ids and group_ids: Ownership/permissions information
     - file_ObjectIds: File attachments managed separately
     - version: Always increments forward to prevent collisions
 
@@ -48,11 +48,14 @@ def apply_protected_fields(restored_data: dict, current_item: dict) -> dict:
         "_id",
         "immutable_id",
         "creator_ids",
+        "group_ids",
         "file_ObjectIds",
         "version",
     ]
 
     for field in protected_fields:
+        # Fields that the current item lacks must not come back from the snapshot either
+        restored_data.pop(field, None)
         if field in current_item:
             restored_data[field] = current_item[field]
 
