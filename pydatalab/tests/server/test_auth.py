@@ -1,4 +1,5 @@
 import datetime
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -7,6 +8,7 @@ from bson import ObjectId
 from flask import session
 
 from pydatalab.routes.v0_1.auth import (
+    EMAIL_MAX_LENGTH,
     REMEMBER_ME_SESSION_KEY,
     _check_email_domain,
     _generate_and_store_token,
@@ -163,6 +165,47 @@ def test_magic_links_expected_failures(unauthenticated_client, app):
         )
         assert response.status_code == 403
         assert len(outbox) == 0
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "test@datalab-org",
+        "test@@datalab-org.io",
+        "test@datalab-org..io",
+        "test@datalab-org.io.",
+        "test @datalab-org.io",
+        "test@datalab-org.io\n",
+        "a" * EMAIL_MAX_LENGTH + "@datalab-org.io",
+        ["test@datalab-org.io"],
+        # Took several seconds to reject with the previous pattern, due to backtracking
+        "!@" * 1500 + " ",
+    ],
+    ids=[
+        "no-tld",
+        "double-at",
+        "double-dot",
+        "trailing-dot",
+        "space",
+        "newline",
+        "too-long",
+        "not-a-string",
+        "backtracking",
+    ],
+)
+def test_magic_link_rejects_invalid_emails(unauthenticated_client, app, email):
+    with app.extensions["mail"].record_messages() as outbox:
+        start = time.perf_counter()
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": email, "referrer": "datalab.example.org"},
+        )
+        elapsed = time.perf_counter() - start
+
+    assert response.status_code == 400
+    assert response.json["message"] == "Invalid email provided."
+    assert len(outbox) == 0
+    assert elapsed < 1
 
 
 def test_magic_link_auth_can_be_disabled(unauthenticated_client, app, database, monkeypatch):
