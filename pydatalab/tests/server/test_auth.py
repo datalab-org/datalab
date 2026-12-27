@@ -172,6 +172,8 @@ def test_magic_links_expected_failures(unauthenticated_client, app):
     [
         "test@datalab-org",
         "test@@datalab-org.io",
+        "test@datalab-org..io",
+        "test@datalab-org.io.",
         "test @datalab-org.io",
         "test@datalab-org.io\n",
         "a" * EMAIL_MAX_LENGTH + "@datalab-org.io",
@@ -179,7 +181,17 @@ def test_magic_links_expected_failures(unauthenticated_client, app):
         # Took several seconds to reject with the previous pattern, due to backtracking
         "!@" * 1500 + " ",
     ],
-    ids=["no-tld", "double-at", "space", "newline", "too-long", "not-a-string", "backtracking"],
+    ids=[
+        "no-tld",
+        "double-at",
+        "double-dot",
+        "trailing-dot",
+        "space",
+        "newline",
+        "too-long",
+        "not-a-string",
+        "backtracking",
+    ],
 )
 def test_magic_link_rejects_invalid_emails(unauthenticated_client, app, email):
     with app.extensions["mail"].record_messages() as outbox:

@@ -787,11 +787,11 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
         raise BadRequest("No email provided")
 
     # This is reachable without authentication, so the length is checked first and the pattern
-    # excludes `@` from each part to avoid excessive backtracking on crafted input
+    # can only split an address in one way (at each `@` and `.`) to avoid excessive backtracking
     if (
         not isinstance(email, str)
         or len(email) > EMAIL_MAX_LENGTH
-        or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
+        or not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", email)
     ):
         raise BadRequest("Invalid email provided.")
 
