@@ -1025,7 +1025,7 @@ export default {
 
       try {
         const results = await Promise.allSettled(
-          activeTokens.map((token) => invalidateToken(token.refcode)),
+          activeTokens.map((token) => invalidateToken(token.refcode, token._id)),
         );
 
         const successCount = results.filter((r) => r.status === "fulfilled").length;

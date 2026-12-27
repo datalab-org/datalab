@@ -1,5 +1,7 @@
 """A set of non-exhaustive tests for user permissions in different scenarios."""
 
+from hashlib import sha512
+
 
 def test_unverified_user_permissions(unverified_client):
     """Test permissions for an unverified user."""
@@ -1172,3 +1174,42 @@ def test_empty_creators_on_creatorless_inventory_is_unchanged(client, database):
     response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
     assert response.status_code == 200, response.json
     assert _item_creator_ids(database, refcode) == []
+
+
+def test_invalidate_access_tokens(client, unauthenticated_client, admin_client, database):
+    """Check that the chosen token is invalidated when an item has several, and that all of
+    them are if none is chosen."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "many-tokens"})
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+    url = f"/items/{refcode}/invalidate-access-token"
+
+    tokens = [client.post(f"/items/{refcode}/issue-access-token").json["token"] for _ in range(4)]
+
+    def statuses():
+        return [
+            unauthenticated_client.get(f"/items/{refcode}?at={token}").status_code
+            for token in tokens
+        ]
+
+    def token_id(token):
+        hashed = sha512(token.encode("utf-8")).hexdigest()
+        return str(database.api_keys.find_one({"token": hashed})["_id"])
+
+    assert statuses() == [200, 200, 200, 200]
+
+    listed = {t["_id"] for t in admin_client.get("/access-tokens").json["tokens"]}
+    assert {token_id(token) for token in tokens} <= listed
+
+    assert client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 403
+    for bad_id in ("not-an-id", None, "", {"$ne": None}):
+        assert admin_client.post(url, json={"token_id": bad_id}).status_code == 400
+    assert statuses() == [200, 200, 200, 200]
+
+    assert admin_client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 200
+    assert statuses() == [200, 200, 401, 200]
+    assert admin_client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 404
+    assert statuses() == [200, 200, 401, 200]
+
+    assert admin_client.post(url).status_code == 200
+    assert statuses() == [401, 401, 401, 401]
