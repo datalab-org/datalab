@@ -945,6 +945,29 @@ def _process_item_permissions(
     if not groups_requested and not creators_requested:
         raise BadRequest("No valid creator or group IDs found in the request.")
 
+    # Creators can delete an item and keep access to it whichever groups it is restricted to, so
+    # being able to edit an inventory item (as most users can) is not enough to change its creators
+    if creators_requested and current_item.get("type") in INVENTORY_TYPES:
+        requested_creator_ids = set(creator_ids)
+        if append_mode:
+            requested_creator_ids |= set(current_creator_ids)
+
+        if requested_creator_ids == set(current_creator_ids):
+            if not groups_requested:
+                return {"status": "success", "message": "No changes needed"}, 200
+            creators_requested = False
+
+        elif not flask_mongo.db.items.find_one(
+            {
+                "_id": current_item["_id"],
+                **get_default_permissions(user_only=True, deleting=True),
+            },
+            {"_id": 1},
+        ):
+            raise Forbidden(
+                f"Only admins and existing creators can change the creators of items of type {current_item['type']!r}."
+            )
+
     if (
         groups_requested
         and not group_ids
