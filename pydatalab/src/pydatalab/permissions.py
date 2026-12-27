@@ -69,7 +69,7 @@ class ApiKey(Key):
 def active_users_or_get_only(func):
     """Decorator to ensure that only active user accounts can access the route,
     unless it is a GET-route, in which case deactivated accounts can also access it.
-    Now also allows access with valid access tokens.
+    Now also allows read access with valid access tokens.
     """
 
     @wraps(func)
@@ -82,7 +82,8 @@ def active_users_or_get_only(func):
             if len(path_parts) >= 2 and path_parts[0] == "items":
                 refcode = path_parts[1]
 
-        if access_token and refcode:
+        # Access tokens only ever grant read access, so cannot replace an active account for writes
+        if access_token and refcode and request.method in ("OPTIONS", "GET", "HEAD"):
             token_valid = check_access_token(refcode, access_token)
             if token_valid:
                 return func(*args, **kwargs)
