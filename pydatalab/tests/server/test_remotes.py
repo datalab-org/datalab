@@ -45,3 +45,15 @@ def test_single_directory(client):
     toplevel = response.json["data"]
     assert toplevel["type"] == "toplevel"
     assert toplevel["status"] == "cached"
+
+
+@pytest.mark.parametrize(
+    "client_fixture", ["unauthenticated_client", "unverified_client", "deactivated_client"]
+)
+@pytest.mark.parametrize("remote", ["example_data", "example/data", "not_a_remote"])
+def test_single_directory_requires_active_user(request, client_fixture, remote):
+    """As with the full listing, only active users can list a single remote; other users
+    should not be able to tell whether a remote with a given name exists."""
+    response = request.getfixturevalue(client_fixture).get(f"/remotes/{remote}")
+    assert response.status_code == 401
+    assert "data" not in response.json

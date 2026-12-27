@@ -68,7 +68,7 @@ def get_remote_directory(remote_id: str):
     given configured remote name.
 
     """
-    if not current_user.is_authenticated:
+    if not (current_user.is_authenticated and current_user.account_status == "active"):
         raise Unauthorized("Listing remote directories requires authentication.")
 
     invalidate_cache = _check_invalidate_cache(request.args)
