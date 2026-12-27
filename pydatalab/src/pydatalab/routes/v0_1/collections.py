@@ -9,9 +9,12 @@ from werkzeug.exceptions import BadRequest, Conflict, NotFound, NotImplemented, 
 
 from pydatalab.logger import LOGGER, logged_route
 from pydatalab.models.collections import Collection
-from pydatalab.models.people import AccountStatus
 from pydatalab.mongo import COLLECTIONS_FTS_FIELDS, build_search_pipeline, flask_mongo
-from pydatalab.permissions import active_users_or_get_only, get_default_permissions
+from pydatalab.permissions import (
+    active_users_or_get_only,
+    check_creators_exist,
+    get_default_permissions,
+)
 from pydatalab.routes.v0_1.items import creators_lookup, get_items_summary, groups_lookup
 
 COLLECTIONS = Blueprint("collections", __name__)
@@ -109,10 +112,13 @@ def create_collection():
     ]
 
     if additional_creators:
-        for c in additional_creators:
-            creator_id = c.get("_id") or c.get("immutable_id")
-            if creator_id:
-                data["creator_ids"].append(ObjectId(creator_id))
+        additional_creator_ids = [
+            ObjectId(creator_id)
+            for c in additional_creators
+            if (creator_id := c.get("_id") or c.get("immutable_id"))
+        ]
+        check_creators_exist(additional_creator_ids)
+        data["creator_ids"].extend(additional_creator_ids)
 
     if data.get("groups"):
         data["group_ids"] = []
@@ -294,23 +300,7 @@ def update_collection_permissions(collection_id: str):
     if not groups_requested and not creators_requested:
         raise BadRequest("No valid creator or group IDs found in the request.")
 
-    # Deleted users cannot be newly added as creators, but any already present are kept
-    if creator_ids:
-        found_creator_ids = [
-            d
-            for d in flask_mongo.db.users.find(
-                {
-                    "_id": {"$in": creator_ids},
-                    "$or": [
-                        {"account_status": {"$ne": AccountStatus.DELETED}},
-                        {"_id": {"$in": current_creator_ids}},
-                    ],
-                },
-                {"_id": 1},
-            )
-        ]  # type: ignore
-        if len(found_creator_ids) != len(creator_ids):
-            raise BadRequest("One or more creator IDs not found in the database.")
+    check_creators_exist(creator_ids, current_creator_ids)
 
     if group_ids:
         found_group_ids = [
