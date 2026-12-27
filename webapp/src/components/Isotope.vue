@@ -16,7 +16,7 @@ export default {
   },
   computed: {
     isotopeFormat() {
-      const re = /(\d+)([A-z][a-z]?)/;
+      const re = /(\d+)([A-Z][a-z]?)/;
       var match = this.isotopeString.match(re);
       return match ? match : [null, null, this.isotopeString];
     },
