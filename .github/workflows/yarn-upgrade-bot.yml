@@ -4,30 +4,90 @@ on:
     - cron: "5 3 * * 3"  # Wednesdays in the early morning
   workflow_dispatch:
 
+# yarn v1 cannot skip recently published versions, so instead each lockfile PR is left for a
+# week before it is reviewed: compromised releases are usually found and taken down within
+# days. Each run opens a PR, or if one is already open, asks for it to be reviewed.
+# To start again with newer versions, close the open PR and run this workflow manually.
+env:
+  BRANCH: ci/update-yarn-lock-main-deps
+
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
+  request-review:
+    name: Request review of any open lockfile PR
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.open-pr.outputs.pr }}
+    steps:
+      - name: Find the open PR and comment on it
+        id: open-pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pr=$(gh pr list --head "$BRANCH" --author app/github-actions --json number --jq '.[].number')
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body "@datalab-org/datalab-dev: this lockfile update is ready for review."
+          fi
+
   yarn-update-pins:
     name: Update `yarn.lock` pins
+    needs: request-review
+    if: needs.request-review.outputs.pr == ''
     runs-on: ubuntu-latest
+    # Newly published packages are not trusted yet, so this job can only read the
+    # repository; the lockfile is handed to a separate job to open the PR
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
+      # No dependency cache: it would be saved from packages that nobody has checked yet
       - name: Set up Node
         uses: actions/setup-node@v7
         env:
           FORCE_COLOR: 0
         with:
           node-version: "22"
-          cache: "yarn"
-          cache-dependency-path: ./webapp/yarn.lock
 
-      - name: Sync latest compatible dependencies and commit
+      - name: Sync latest compatible dependencies
         working-directory: ./webapp
-        run: yarn upgrade
+        # Only the lockfile is needed, so don't run any package's install scripts
+        run: yarn upgrade --ignore-scripts
+
+      - name: Keep the updated lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: yarn-lock
+          path: webapp/yarn.lock
+          if-no-files-found: error
+          retention-days: 1
+
+  open-pr:
+    name: Open the lockfile PR
+    needs: yarn-update-pins
+    runs-on: ubuntu-latest
+    # This job can push, so it never installs or runs any package code
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the updated lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: yarn-lock
+          path: webapp
 
       - name: Create PR with changes
         uses: peter-evans/create-pull-request@v8
@@ -35,10 +95,15 @@ jobs:
           base: main
           add-paths: ./webapp/yarn.lock
           sign-commits: true
-          branch: ci/update-yarn-lock-main-deps
+          branch: ${{ env.BRANCH }}
           delete-branch: true
           commit-message: "ci: update yarn lock file"
           title: "Update `yarn.lock` with latest dependencies"
-          body: "This PR updates the `yarn.lock` file with the latest compatible dependencies. The changes to the lockfile must be reviewed; to run the tests, mark the PR as ready-for-review."
+          body: |
+            This PR updates the `yarn.lock` file with the latest compatible dependencies.
+
+            To reduce the risk of pulling in a compromised release, please wait for the bot to
+            request a review here before merging, in the next weekly run. The tests need to be
+            approved by a maintainer before they will run.
           labels: dependency_updates,javascript
           draft: always-true
