@@ -7,10 +7,7 @@ This document describes how to report a vulnerability, what the software defends
 
 **Please do not report security issues in public GitHub issues.**
 
-Report privately through either channel:
-
-- [GitHub private vulnerability reporting](https://github.com/datalab-org/datalab/security/advisories/new) (preferred)
-- Email `dev@datalab-org.io`
+Report privately via [GitHub's private vulnerability reporting](https://github.com/datalab-org/datalab/security/advisories/new).
 
 Please include the affected version, a description of the issue, and ideally a proof of concept and an assessment of impact.
 
