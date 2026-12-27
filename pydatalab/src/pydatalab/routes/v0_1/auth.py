@@ -43,6 +43,8 @@ belong to a real person."""
 OAUTH_NEXT_SESSION_KEY_PREFIX = "oauth_next_"
 OAUTH_NEXT_MAX_LENGTH = 2048
 REMEMBER_ME_SESSION_KEY = "remember_me"
+EMAIL_MAX_LENGTH = 254
+"""The maximum length of an email address that can receive mail (RFC 5321)."""
 
 
 def _oauth_next_session_key(provider_name: str) -> str:
@@ -784,7 +786,13 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
     if not email:
         raise BadRequest("No email provided")
 
-    if not re.match(r"^\S+@\S+.\S+$", email):
+    # This is reachable without authentication, so the length is checked first and the pattern
+    # excludes `@` from each part to avoid excessive backtracking on crafted input
+    if (
+        not isinstance(email, str)
+        or len(email) > EMAIL_MAX_LENGTH
+        or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
+    ):
         raise BadRequest("Invalid email provided.")
 
     if not referrer:
