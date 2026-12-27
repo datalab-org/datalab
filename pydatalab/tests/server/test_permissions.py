@@ -1325,3 +1325,87 @@ def test_existing_users_accepted_as_creators_on_creation(
     )
     assert response.status_code == 201, response.json
     assert another_client.get("/collections/two-creators").status_code == 200
+
+
+@pytest.mark.parametrize("item_type", ["starting_materials", "equipment"])
+@pytest.mark.parametrize("method", ["PATCH", "PUT"])
+def test_inventory_creators_only_changed_by_creators_and_admins(
+    client,
+    another_client,
+    admin_client,
+    database,
+    user_id,
+    another_user_id,
+    group_id,
+    item_type,
+    method,
+):
+    """Inventory can be edited by users who are not creators, but they must not be able to
+    change its creators, and so gain the right to delete it or bypass its groups."""
+    creatorless, maintained = (f"{name}-{item_type}-{method}" for name in ("none", "maintained"))
+    refcodes = {}
+    for item_id, creators in (
+        (creatorless, []),
+        (maintained, [{"immutable_id": str(user_id)}]),
+    ):
+        response = client.post(
+            "/new-sample/", json={"type": item_type, "item_id": item_id, "creators": creators}
+        )
+        assert response.status_code == 201, response.json
+        refcodes[item_id] = response.json["sample_list_entry"]["refcode"]
+
+    def update(test_client, item_id, **payload):
+        return test_client.open(
+            f"/items/{refcodes[item_id]}/permissions", method=method, json=payload
+        )
+
+    self_add = [{"immutable_id": str(another_user_id)}]
+    for item_id, creator_ids in ((creatorless, []), (maintained, [user_id])):
+        response = update(another_client, item_id, creators=self_add)
+        assert response.status_code == 403, response.json
+        # The groups must not be changed by a request that is refused
+        response = update(
+            another_client, item_id, creators=self_add, groups=[{"immutable_id": str(group_id)}]
+        )
+        assert response.status_code == 403, response.json
+        item = database.items.find_one({"item_id": item_id})
+        assert item["creator_ids"] == creator_ids
+        assert not item.get("group_ids")
+
+        response = another_client.post("/delete-sample/", json={"item_id": item_id})
+        assert response.status_code == 404
+
+    # Sending the existing creators back is not a change, and does not add the requester
+    response = update(another_client, maintained, creators=[{"immutable_id": str(user_id)}])
+    assert response.status_code == 200, response.json
+    assert database.items.find_one({"item_id": maintained})["creator_ids"] == [user_id]
+
+    # Existing creators can add others, as can admins if there are no creators yet
+    response = update(client, maintained, creators=[{"immutable_id": str(user_id)}, *self_add])
+    assert response.status_code == 200, response.json
+    assert set(database.items.find_one({"item_id": maintained})["creator_ids"]) == {
+        user_id,
+        another_user_id,
+    }
+    response = update(admin_client, creatorless, creators=self_add)
+    assert response.status_code == 200, response.json
+    assert another_user_id in database.items.find_one({"item_id": creatorless})["creator_ids"]
+
+
+def test_inventory_groups_updated_alongside_unchanged_creators(client, database, group_id):
+    """Users who are not creators can still change the groups of an inventory item when
+    sending its creators back unchanged."""
+    response = client.post(
+        "/new-sample/", json={"type": "equipment", "item_id": "groups-and-creators"}
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = client.patch(
+        f"/items/{refcode}/permissions",
+        json={"creators": [], "groups": [{"immutable_id": str(group_id)}]},
+    )
+    assert response.status_code == 200, response.json
+    item = database.items.find_one({"refcode": refcode})
+    assert item["creator_ids"] == []
+    assert [str(g) for g in item["group_ids"]] == [str(group_id)]
