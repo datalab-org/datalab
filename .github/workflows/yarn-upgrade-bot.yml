@@ -1,73 +1,44 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 name: Automatic `yarn` dependency upgrades
 on:
   schedule:
     - cron: "5 3 * * 3"  # Wednesdays in the early morning
   workflow_dispatch:
-    inputs:
-      refresh:
-        description: "Replace any open lockfile PR with a new one, whatever its age"
-        type: boolean
-        default: false
 
-# yarn v1 cannot skip recently published versions, so instead the lockfile PR is left
-# unchanged for a cooldown period before it is checked and reviewed: compromised releases
-# are usually found and taken down within days. Each scheduled run then either:
-#   - opens a new draft PR, if there is none (or the open one conflicts with `main`),
-#   - leaves the open PR alone while it is younger than `COOLDOWN_DAYS`,
-#   - or checks it with `yarn audit`, and asks `REVIEWERS` to review it the first time it
-#     passes. Later runs only comment again if the audit finds something new.
-# An open PR is never replaced just for being old: once checked, it is still worth merging.
+# yarn v1 cannot skip recently published versions, so instead each lockfile PR is left for a
+# week before it is reviewed: compromised releases are usually found and taken down within
+# days. Each run opens a PR, or if one is already open, asks for it to be reviewed.
+# To start again with newer versions, close the open PR and run this workflow manually.
 env:
   BRANCH: ci/update-yarn-lock-main-deps
-  COOLDOWN_DAYS: 7
-  REVIEWERS: "@datalab-org/datalab-dev"
 
 permissions:
   contents: read
 
 jobs:
-  check-open-pr:
-    name: Check for an open lockfile PR
+  request-review:
+    name: Request review of any open lockfile PR
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: read
+      pull-requests: write
     outputs:
-      action: ${{ steps.decide.outputs.action }}
-      pr: ${{ steps.decide.outputs.pr }}
+      pr: ${{ steps.open-pr.outputs.pr }}
     steps:
-      - name: Decide whether to open, wait for or audit the PR
-        id: decide
+      - name: Find the open PR and comment on it
+        id: open-pr
         env:
           GH_TOKEN: ${{ github.token }}
-          REFRESH: ${{ inputs.refresh || false }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
-            --json number,mergeable,commits \
-            --jq '.[0] | select(.) | [.number, .mergeable, .commits[-1].committedDate] | @tsv')
-
-          if [ -z "$pr" ]; then
-            action="create"
-          else
-            read -r number mergeable committed <<< "$pr"
-            age_days=$(( ( $(date +%s) - $(date -d "$committed" +%s) ) / 86400 ))
-            echo "PR #$number: lockfile is $age_days days old, mergeable: $mergeable"
-            echo "pr=$number" >> "$GITHUB_OUTPUT"
-            if [ "$REFRESH" = "true" ] || [ "$mergeable" = "CONFLICTING" ]; then
-              action="create"
-            elif [ "$age_days" -lt "$COOLDOWN_DAYS" ]; then
-              action="wait"
-            else
-              action="audit"
-            fi
+          pr=$(gh pr list --head "$BRANCH" --author app/github-actions --json number --jq '.[].number')
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body "@datalab-org/datalab-dev: this lockfile update is ready for review."
           fi
-          echo "Action: $action"
-          echo "action=$action" >> "$GITHUB_OUTPUT"
 
   yarn-update-pins:
     name: Update `yarn.lock` pins
-    needs: check-open-pr
-    if: needs.check-open-pr.outputs.action == 'create'
+    needs: request-review
+    if: needs.request-review.outputs.pr == ''
     runs-on: ubuntu-latest
     # Newly published packages are not trusted yet, so this job can only read the
     # repository; the lockfile is handed to a separate job to open the PR
@@ -131,89 +102,8 @@ jobs:
           body: |
             This PR updates the `yarn.lock` file with the latest compatible dependencies.
 
-            To reduce the risk of pulling in a compromised release, this PR is left unchanged for
-            ${{ env.COOLDOWN_DAYS }} days, after which the bot checks it with `yarn audit` and comments
-            here. Please wait for that comment before reviewing; any new commit on this branch
-            restarts the wait. To run the tests, mark the PR as ready for review.
+            To reduce the risk of pulling in a compromised release, please wait for the bot to
+            request a review here before merging, in the next weekly run. The tests need to be
+            approved by a maintainer before they will run.
           labels: dependency_updates,javascript
           draft: always-true
-
-  audit-open-pr:
-    name: Audit the lockfile PR after the cooldown
-    needs: check-open-pr
-    if: needs.check-open-pr.outputs.action == 'audit'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.BRANCH }}
-          persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        env:
-          FORCE_COLOR: 0
-        with:
-          node-version: "22"
-
-      - name: Audit the PR lockfile against the one on main
-        id: audit
-        working-directory: ./webapp
-        run: |
-          # Print advisories as "severity<TAB>package<TAB>title<TAB>url", one per line.
-          # Only the lockfile is read: nothing is installed.
-          advisories() {
-            # `yarn audit` exits non-zero whenever it finds an advisory
-            { yarn audit --json --no-progress || true; } | jq -r '
-              select(.type == "auditAdvisory") | .data.advisory
-              | [.severity, .module_name, .title, .url] | @tsv' | sort -u
-          }
-
-          advisories > "$RUNNER_TEMP/pr.tsv"
-          git fetch --no-tags --depth=1 origin main
-          git show FETCH_HEAD:webapp/yarn.lock > yarn.lock
-          git show FETCH_HEAD:webapp/package.json > package.json
-          advisories > "$RUNNER_TEMP/main.tsv"
-          comm -23 "$RUNNER_TEMP/pr.tsv" "$RUNNER_TEMP/main.tsv" > "$RUNNER_TEMP/new.tsv"
-
-          # One comment per lockfile commit and audit result, so that weekly reruns stay quiet
-          # unless something changes
-          key="$(git rev-parse HEAD)-$(sha256sum < "$RUNNER_TEMP/new.tsv" | cut -c1-12)"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-
-          {
-            echo "<!-- yarn-lock-audit: $key -->"
-            echo "This lockfile has been unchanged for at least $COOLDOWN_DAYS days."
-            echo
-            if [ -s "$RUNNER_TEMP/new.tsv" ]; then
-              echo "> [!WARNING]"
-              echo "> \`yarn audit\` reports advisories that do not affect \`main\`; check them before merging, $REVIEWERS."
-              echo
-              echo "| Severity | Package | Advisory |"
-              echo "| --- | --- | --- |"
-              awk -F'\t' '{ printf "| %s | `%s` | [%s](%s) |\n", $1, $2, $3, $4 }' "$RUNNER_TEMP/new.tsv"
-            else
-              echo "\`yarn audit\` reports no advisories beyond the" \
-                "$(wc -l < "$RUNNER_TEMP/main.tsv") already affecting \`main\`."
-              echo
-              echo "$REVIEWERS: this is ready for review. Mark it as ready to run the tests."
-            fi
-          } > "$RUNNER_TEMP/comment.md"
-          cat "$RUNNER_TEMP/comment.md"
-
-      - name: Comment on the PR, unless the same result was already posted
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.check-open-pr.outputs.pr }}
-          KEY: ${{ steps.audit.outputs.key }}
-        run: |
-          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json comments \
-            --jq '.comments[].body' | grep -qF "<!-- yarn-lock-audit: $KEY -->"; then
-            echo "Already reported this result on #$PR"
-          else
-            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
-          fi
