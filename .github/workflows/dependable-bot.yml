@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 name: Automatic `uv` dependency upgrades
 on:
   schedule:
@@ -5,8 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 env:
   MIN_PYTHON_VERSION: "3.11"
@@ -15,10 +15,15 @@ jobs:
   uv-update-pins:
     name: Update `uv.lock` pins
     runs-on: ubuntu-latest
+    # Resolving can run the build scripts of newly published packages that have no wheels, so
+    # this job can only read the repository; the lockfile is handed to a separate job to open the PR
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           # Make sure to pull all tags so the version is set correctly
           fetch-tags: true
           fetch-depth: 0
@@ -32,12 +37,41 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           working-directory: "./pydatalab"
-          enable-cache: true
+          # The cache would be saved from packages that nobody has checked yet
+          enable-cache: false
 
-      - name: Sync latest compatible dependencies and commit
+      - name: Sync latest compatible dependencies
         working-directory: ./pydatalab
         run: |
           uv lock -U 2> output.txt
+
+      - name: Keep the updated lockfile
+        uses: actions/upload-artifact@v7
+        with:
+          name: uv-lock
+          path: |
+            pydatalab/uv.lock
+            pydatalab/output.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  open-pr:
+    name: Open the lockfile PR
+    needs: uv-update-pins
+    runs-on: ubuntu-latest
+    # This job can push, so it never resolves, installs or runs any package code
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the updated lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: uv-lock
+          path: pydatalab
 
       - name: Create PR with changes
         uses: peter-evans/create-pull-request@v8
