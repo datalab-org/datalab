@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 name: Automatic `yarn` dependency upgrades
 on:
   schedule:
@@ -12,13 +13,15 @@ on:
 # yarn v1 cannot skip recently published versions, so instead the lockfile PR is left
 # unchanged for a cooldown period before it is checked and reviewed: compromised releases
 # are usually found and taken down within days. Each scheduled run then either:
-#   - opens a new draft PR, if there is none (or the open one is too old or conflicting),
+#   - opens a new draft PR, if there is none (or the open one conflicts with `main`),
 #   - leaves the open PR alone while it is younger than `COOLDOWN_DAYS`,
-#   - or checks it with `yarn audit` and reports the result on the PR.
+#   - or checks it with `yarn audit`, and asks `REVIEWERS` to review it the first time it
+#     passes. Later runs only comment again if the audit finds something new.
+# An open PR is never replaced just for being old: once checked, it is still worth merging.
 env:
   BRANCH: ci/update-yarn-lock-main-deps
   COOLDOWN_DAYS: 7
-  REFRESH_DAYS: 28
+  REVIEWERS: "@datalab-org/datalab-dev"
 
 permissions:
   contents: read
@@ -50,8 +53,7 @@ jobs:
             age_days=$(( ( $(date +%s) - $(date -d "$committed" +%s) ) / 86400 ))
             echo "PR #$number: lockfile is $age_days days old, mergeable: $mergeable"
             echo "pr=$number" >> "$GITHUB_OUTPUT"
-            if [ "$REFRESH" = "true" ] || [ "$mergeable" = "CONFLICTING" ] \
-              || [ "$age_days" -ge "$REFRESH_DAYS" ]; then
+            if [ "$REFRESH" = "true" ] || [ "$mergeable" = "CONFLICTING" ]; then
               action="create"
             elif [ "$age_days" -lt "$COOLDOWN_DAYS" ]; then
               action="wait"
@@ -95,6 +97,7 @@ jobs:
         with:
           name: yarn-lock
           path: webapp/yarn.lock
+          if-no-files-found: error
           retention-days: 1
 
   open-pr:
@@ -158,6 +161,7 @@ jobs:
           node-version: "22"
 
       - name: Audit the PR lockfile against the one on main
+        id: audit
         working-directory: ./webapp
         run: |
           # Print advisories as "severity<TAB>package<TAB>title<TAB>url", one per line.
@@ -176,12 +180,18 @@ jobs:
           advisories > "$RUNNER_TEMP/main.tsv"
           comm -23 "$RUNNER_TEMP/pr.tsv" "$RUNNER_TEMP/main.tsv" > "$RUNNER_TEMP/new.tsv"
 
+          # One comment per lockfile commit and audit result, so that weekly reruns stay quiet
+          # unless something changes
+          key="$(git rev-parse HEAD)-$(sha256sum < "$RUNNER_TEMP/new.tsv" | cut -c1-12)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
           {
+            echo "<!-- yarn-lock-audit: $key -->"
             echo "This lockfile has been unchanged for at least $COOLDOWN_DAYS days."
             echo
             if [ -s "$RUNNER_TEMP/new.tsv" ]; then
               echo "> [!WARNING]"
-              echo "> \`yarn audit\` reports advisories that do not affect \`main\`; check them before merging."
+              echo "> \`yarn audit\` reports advisories that do not affect \`main\`; check them before merging, $REVIEWERS."
               echo
               echo "| Severity | Package | Advisory |"
               echo "| --- | --- | --- |"
@@ -189,13 +199,21 @@ jobs:
             else
               echo "\`yarn audit\` reports no advisories beyond the" \
                 "$(wc -l < "$RUNNER_TEMP/main.tsv") already affecting \`main\`."
-              echo "It is ready for review: mark it as ready to run the tests."
+              echo
+              echo "$REVIEWERS: this is ready for review. Mark it as ready to run the tests."
             fi
           } > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md"
 
-      - name: Comment on the PR
+      - name: Comment on the PR, unless the same result was already posted
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.check-open-pr.outputs.pr }}
-        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          KEY: ${{ steps.audit.outputs.key }}
+        run: |
+          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json comments \
+            --jq '.comments[].body' | grep -qF "<!-- yarn-lock-audit: $KEY -->"; then
+            echo "Already reported this result on #$PR"
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          fi
