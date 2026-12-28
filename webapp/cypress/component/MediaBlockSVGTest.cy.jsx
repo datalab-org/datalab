@@ -15,22 +15,20 @@ function mountMediaBlock(svg) {
   // The block reads its fields from the global store
   store.state.all_item_data.item = {
     files: [{ immutable_id: "svg-file", name: "drawing.svg", extension: ".svg" }],
-    blocks_obj: { block: { file_id: "svg-file" } },
+    blocks_obj: { block: { blocktype: "media", title: "Media", file_id: "svg-file" } },
+    display_order: ["block"],
+    file_ObjectIds: ["svg-file"],
   };
-  store.state.blocksInfos.media = { attributes: { accepted_file_extensions: [".svg"] } };
+  store.state.blocksInfos.media = {
+    id: "media",
+    attributes: { name: "Media", description: "", accepted_file_extensions: [".svg"] },
+  };
 
   cy.mount(MediaBlock, {
     props: { item_id: "item", block_id: "block" },
     global: {
       plugins: [store],
-      stubs: {
-        DataBlockBase: {
-          render() {
-            return this.$slots.default();
-          },
-        },
-        FileSelectDropdown: true,
-      },
+      stubs: { "font-awesome-icon": true },
     },
   });
 }
