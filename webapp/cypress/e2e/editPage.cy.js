@@ -340,7 +340,7 @@ describe("Edit Page", () => {
     cy.get('img[data-testid="media-block-img"]').should("exist");
   });
 
-  it("Uploads a fake SVG, creates a Media block, and verifies sanitization", () => {
+  it("Uploads a fake SVG, creates a Media block, and checks that it is shown as an image", () => {
     let test_fname = "test_image.svg";
     cy.createTestSVG(test_fname);
     cy.uploadFileViaAPI("editable_sample", test_fname);
@@ -353,19 +353,11 @@ describe("Edit Page", () => {
       cy.get("select.file-select-dropdown").select(test_fname);
     });
 
-    // Check that the SVG is displayed
-    cy.get(".svg-wrapper").should("exist");
-    cy.get('[data-testid="test-svg"]').should("exist");
-    cy.get('[data-testid="test-circle"]').should("exist");
-
-    // Verify that malicious content has been stripped
-    cy.get(".svg-content").within(() => {
-      // Script tags should be removed
-      cy.get("script").should("not.exist");
-      // Event handlers should be removed (check that rect exists but without onclick)
-      cy.get("rect").should("exist").and("not.have.attr", "onclick");
-      cy.get("rect").should("not.have.attr", "onerror");
-    });
+    // Check that the SVG is displayed, but that none of its content is in the page itself
+    cy.get('[data-testid="media-block-svg"]')
+      .should("be.visible")
+      .and(($img) => expect($img[0].naturalWidth).to.equal(200));
+    cy.get('[data-testid="test-svg"]').should("not.exist");
   });
 
   it("Uploads an Raman data file, makes a Raman block and checks that the plot is shown", () => {

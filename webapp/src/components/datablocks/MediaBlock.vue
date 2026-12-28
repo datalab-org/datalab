@@ -23,10 +23,9 @@
       <iframe v-if="isPDF" :src="media_url" width="100%" height="100%" frameborder="0"></iframe>
     </div>
     <div v-else-if="isSVG" class="svg-wrapper">
-      <div v-if="svgLoading" class="text-center p-3">Loading SVG...</div>
-      <div v-else-if="svgError" class="text-danger p-3">Error loading SVG: {{ svgError }}</div>
-      <!-- eslint-disable-next-line vue/no-v-html -- content is sanitized via DOMPurify in `sanitizedSVG` -->
-      <div v-else class="svg-content" v-html="sanitizedSVG"></div>
+      <!-- SVGs must never be inlined in the page, as they can contain scripts: these do not run
+      in an `<img>`, which also cannot load other files -->
+      <img data-testid="media-block-svg" :src="media_url" />
     </div>
   </DataBlockBase>
 </template>
@@ -36,8 +35,6 @@ import DataBlockBase from "@/components/datablocks/DataBlockBase";
 import FileSelectDropdown from "@/components/FileSelectDropdown";
 import { createComputedSetterForBlockField } from "@/field_utils.js";
 import { API_URL } from "@/resources.js";
-import { fetch_file } from "@/server_fetch_utils.js";
-import { sanitizeSVG } from "@/utils/sanitize.js";
 
 export default {
   components: {
@@ -53,13 +50,6 @@ export default {
       type: String,
       required: true,
     },
-  },
-  data() {
-    return {
-      svgContent: null,
-      svgLoading: false,
-      svgError: null,
-    };
   },
   computed: {
     file_id: createComputedSetterForBlockField("file_id"),
@@ -115,43 +105,10 @@ export default {
       }
       return extension === ".svg";
     },
-    sanitizedSVG() {
-      return sanitizeSVG(this.svgContent);
-    },
-  },
-  watch: {
-    file_id: {
-      immediate: true,
-      handler() {
-        if (this.isSVG) {
-          this.loadSVG();
-        }
-      },
-    },
   },
   methods: {
     lookup_file_field(field, file_id) {
       return this.all_files.find((file) => file.immutable_id === file_id)?.[field];
-    },
-    async loadSVG() {
-      if (!this.file_id) {
-        this.svgContent = null;
-        return;
-      }
-
-      this.svgLoading = true;
-      this.svgError = null;
-
-      try {
-        // Fetch SVG with 10MB size limit (default)
-        const response = await fetch_file(this.media_url);
-        this.svgContent = await response.text();
-      } catch (error) {
-        console.error("Error loading SVG:", error);
-        this.svgError = error.message;
-      } finally {
-        this.svgLoading = false;
-      }
     },
   },
 };
@@ -191,22 +148,5 @@ video {
   overflow: auto;
   display: inline-block;
   width: 100%;
-  /* Uploaded SVGs can use fixed positioning, so must not be able to cover the rest of the page */
-  contain: paint;
-}
-
-.svg-content {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-  height: 100%;
-}
-
-.svg-content :deep(svg) {
-  max-width: 100%;
-  max-height: 100%;
-  height: auto;
-  width: auto;
 }
 </style>
