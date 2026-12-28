@@ -1,4 +1,3 @@
-// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import DOMPurify from "dompurify";
 
 // A separate instance, so that the hook below does not apply to other uses of DOMPurify
@@ -11,9 +10,7 @@ const EXTERNAL_CSS_REFERENCE = /url\(\s*["']?\s*[^\s"'#]|image-set\(|\\/i;
 /**
  * Whether an SVG attribute can make the browser load anything from outside the SVG itself.
  *
- * The contents of other files are never sanitized, but can end up inside the page (e.g., an
- * external `<use>` is rendered as if it were part of it), where any scripts in them would run
- * as the current user.
+ * The contents of any other files are not sanitized, so must not be included in the page.
  */
 function isExternalReference(tagName, attrName, attrValue) {
   if (attrName === "href" || attrName === "xlink:href") {
