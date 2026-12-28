@@ -51,6 +51,9 @@ def save_user(user_id):
     if current_user.id != user_id and current_user.role != "admin":
         raise Forbidden("Current user not allowed to edit this profile.")
 
+    if account_status is not None and current_user.role != "admin":
+        raise Forbidden("Only admins can change the status of an account.")
+
     if account_status == AccountStatus.DELETED:
         raise BadRequest("Accounts must be deleted via the dedicated admin endpoint.")
 
@@ -125,6 +128,7 @@ def save_user(user_id):
         push_result = flask_mongo.db.users.update_one(
             {
                 "_id": ObjectId(user_id),
+                "account_status": {"$ne": AccountStatus.DELETED},
                 "identities": {"$not": {"$elemMatch": email_identity_match}},
             },
             {
@@ -165,7 +169,11 @@ def save_user(user_id):
     if not update:
         return jsonify({"status": "success", "message": "No update to perform."}), 200
 
-    update_result = flask_mongo.db.users.update_one({"_id": ObjectId(user_id)}, {"$set": update})
+    # The account may have been deleted since it was checked above
+    update_result = flask_mongo.db.users.update_one(
+        {"_id": ObjectId(user_id), "account_status": {"$ne": AccountStatus.DELETED}},
+        {"$set": update},
+    )
 
     if update_result.matched_count != 1:
         raise BadRequest("Unable to update user.")
