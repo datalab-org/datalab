@@ -1490,3 +1490,76 @@ def test_inventory_groups_updated_alongside_unchanged_creators(client, database,
     item = database.items.find_one({"refcode": refcode})
     assert item["creator_ids"] == []
     assert [str(g) for g in item["group_ids"]] == [str(group_id)]
+
+
+@pytest.mark.parametrize("saved_by_removed_user", [True, False])
+@pytest.mark.parametrize("route", ["save-item", "restore-version", "save-collection"])
+def test_saving_does_not_undo_concurrent_sharing_changes(
+    client,
+    another_client,
+    database,
+    user_id,
+    another_user_id,
+    group_id,
+    monkeypatch,
+    route,
+    saved_by_removed_user,
+):
+    """If a collaborator is removed whilst a save is in progress, then the save must not restore
+    their access, whoever made it."""
+    from pydatalab.routes.v0_1 import collections as collection_routes
+    from pydatalab.routes.v0_1 import items as item_routes
+
+    name = f"concurrent-{route}-{str(saved_by_removed_user).lower()}"
+    shared = {"creator_ids": [user_id, another_user_id], "group_ids": [group_id]}
+
+    if route == "save-collection":
+        response = client.put("/collections", json={"data": {"collection_id": name}})
+        assert response.status_code == 201
+        documents, query = database.collections, {"collection_id": name}
+        # Called between loading the collection and writing it back
+        module, function = collection_routes, "Collection"
+    else:
+        response = client.post("/new-sample/", json={"type": "samples", "item_id": name})
+        assert response.status_code == 201
+        documents, query = database.items, {"item_id": name}
+        module = item_routes
+        function = "entry_reference_lookup" if route == "save-item" else "apply_protected_fields"
+
+    documents.update_one(query, {"$set": shared})
+
+    saving_client = another_client if saved_by_removed_user else client
+    if route == "save-item":
+        method, url = saving_client.post, "/save-item/"
+        payload = {"item_id": name, "data": {"description": "edited"}}
+    elif route == "restore-version":
+        refcode = documents.find_one(query)["refcode"]
+        assert client.post(f"/items/{refcode}/save-version/").status_code == 200
+        version = database.item_versions.find_one({"refcode": refcode}, sort=[("version", -1)])
+        method, url = saving_client.post, f"/items/{refcode}/restore-version/"
+        payload = {"version_id": str(version["_id"])}
+    else:
+        method, url = saving_client.patch, f"/collections/{name}"
+        payload = {"data": {"title": "edited"}}
+
+    original = getattr(module, function)
+
+    def remove_collaborator_then_continue(*args, **kwargs):
+        documents.update_one(query, {"$set": {"creator_ids": [user_id], "group_ids": []}})
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(module, function, remove_collaborator_then_continue)
+        response = method(url, json=payload)
+
+    if saved_by_removed_user:
+        assert response.status_code in (400, 404)
+    else:
+        assert response.status_code == 200, response.json
+
+    stored = documents.find_one(query)
+    assert stored["creator_ids"] == [user_id]
+    assert stored["group_ids"] == []
+    assert (stored.get("description") or stored.get("title")) != "edited" or (
+        not saved_by_removed_user
+    )

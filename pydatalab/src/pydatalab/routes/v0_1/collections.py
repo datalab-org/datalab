@@ -242,8 +242,13 @@ def save_collection(collection_id):
             f"Unable to update item {collection_id=} with new data {updated_data}: {exc}"
         ) from exc
 
+    # Permissions may have changed since the collection was loaded, so check them again and never
+    # write back the loaded copy
+    for k in ("creator_ids", "group_ids"):
+        collection.pop(k, None)
+
     result: UpdateResult = flask_mongo.db.collections.update_one(
-        {"collection_id": collection_id},
+        {"collection_id": collection_id, **get_default_permissions(user_only=True)},
         {"$set": collection},
     )
 
