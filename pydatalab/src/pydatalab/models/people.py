@@ -103,8 +103,10 @@ class AccountStatus(str, Enum):
     """An account that has been created but not yet verified by the user."""
 
     DEACTIVATED = "deactivated"
-    """The account has been deactivated and cannot be used to log in,
-    but can be reactivated by an administrator with full information preserved."""
+    """The account is read-only, e.g., for a user who has left the group but still needs their data.
+    The user can log in and access everything they could before, and others can still share items
+    with them, but they cannot create, edit or share anything themselves. The account can be
+    reactivated by an administrator with full information preserved."""
 
     DELETED = "deleted"
     """The account has been irreversibly scrubbed of personal data and can no longer be used,

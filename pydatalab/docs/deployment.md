@@ -194,6 +194,18 @@ Several helper routines are available as `invoke` tasks in `tasks.py` in the `py
 You can list all available tasks by running `invoke --list` in the root `pydatalab` folder after installing the package with the `dev` extras (e.g., `uv sync --dev`).
 In the future, many admin tasks (e.g., updating user info, allowing/blocking user accounts, defining subgroups) will be accessible in the web UI.
 
+### Deactivating and deleting user accounts
+
+Admins can deactivate or delete accounts from the user management page of the web app.
+
+- **Deactivating** an account makes it read-only. It is meant for people who have left the group and no longer need to make changes, but still want to access and analyse their data.
+  They can still log in, use their API keys and read or download everything they could before, and others can still share items with them, but they cannot create, edit or share anything themselves.
+  Admins are notified by email when a deactivated user logs in, if email notifications are configured, and can reactivate the account at any time.
+- **Deleting** an account removes the user's personal data and API keys, and permanently prevents it from being used to log in. Anything they created is kept. This cannot be undone.
+
+Deactivating an account does not remove access, so is not enough if an account has been compromised.
+In either case, any access tokens (e.g., public QR code links) that the user has created will keep working until they are invalidated by an admin.
+
 ### Importing chemical inventories
 
 One such `invoke` task implements the ingestion of a [ChemInventory](https://cheminventory.net) chemical inventory into *datalab*.

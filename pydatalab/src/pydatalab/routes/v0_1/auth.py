@@ -924,10 +924,11 @@ def _send_admin_email_notification(user: Person) -> None:
         )
 
     elif user.account_status == AccountStatus.DEACTIVATED:
-        subject = "Deactivated User Login Attempt Notification"
+        subject = "Deactivated User Login Notification"
         subject += f": {CONFIG.APP_URL}" if CONFIG.APP_URL else ""
         body = (
-            f"A deactivated user with display name {user.display_name} attempted to log in to the datalab instance at {CONFIG.APP_URL}.\n\n"
+            f"A deactivated user with display name {user.display_name} has logged in to the datalab instance at {CONFIG.APP_URL}.\n\n"
+            "Deactivated accounts are read-only: this user can still access their data, but cannot make any changes. "
             "No action is required unless you wish to reactivate this user."
         )
 
