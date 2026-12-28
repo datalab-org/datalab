@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <DataBlockBase :item_id="item_id" :block_id="block_id">
     <FileSelectDropdown
@@ -191,6 +192,8 @@ video {
   overflow: auto;
   display: inline-block;
   width: 100%;
+  /* Uploaded SVGs can use fixed positioning, so must not be able to cover the rest of the page */
+  contain: paint;
 }
 
 .svg-content {
