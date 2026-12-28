@@ -1701,7 +1701,20 @@ def restore_version(refcode):
                 block_store.delete_block_document(blocks_obj_value["immutable_id"])
 
     # Perform the restore first
-    flask_mongo.db.items.update_one({"refcode": refcode}, {"$set": restored_data})
+    # Permissions and files may have changed since the item was loaded, so check access again and
+    # never write back the loaded copy
+    result = flask_mongo.db.items.update_one(
+        {"refcode": refcode, **get_default_permissions(user_only=True)},
+        {
+            "$set": {
+                k: v
+                for k, v in restored_data.items()
+                if k not in ("creator_ids", "group_ids", "file_ObjectIds")
+            }
+        },
+    )
+    if result.matched_count != 1:
+        raise NotFound
 
     # Get the software version
     from pydatalab import __version__
@@ -2035,6 +2048,11 @@ def save_item():
 
     # Store tag references minimally; see `strip_tag_display_fields`.
     strip_tag_display_fields(item)
+
+    # Permissions and files are managed by other endpoints and may have changed since the item was
+    # loaded, so never write back the loaded copy
+    for k in ("creator_ids", "group_ids", "file_ObjectIds"):
+        item.pop(k, None)
 
     # Update the item FIRST (transaction safety: item update before version save)
     result = flask_mongo.db.items.update_one(
