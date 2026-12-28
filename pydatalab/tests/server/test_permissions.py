@@ -230,7 +230,7 @@ def test_deactivated_user_loses_group_access(
         "/new-sample/",
         json={
             "type": "equipment",
-            "item_id": "equipment-restricted-to-deactivated-group",
+            "item_id": "equipment-of-deactivated-group",
             "groups": [{"immutable_id": str(group_id)}],
         },
     )
