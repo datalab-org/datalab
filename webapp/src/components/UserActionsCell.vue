@@ -27,6 +27,7 @@
 
 <script>
 import { DialogService } from "@/services/DialogService";
+import { DEACTIVATION_EXPLANATION } from "@/resources.js";
 import { saveUser, deleteUser } from "@/server_fetch_utils.js";
 
 export default {
@@ -55,7 +56,7 @@ export default {
            <p>All personal data for <strong>${name}</strong> will be removed, including their connected accounts, email addresses and API keys.
            Their display name will be replaced with a random pseudonym, and the account can never be used to log in again.</p>
            <p>Anything they created (items, collections, files) will be kept and remain attributed to the pseudonymous account.
-           If you only want to prevent them from logging in temporarily, deactivate the account instead.</p>`;
+           If they still need to access their data, deactivate the account instead, which makes it read-only.</p>`;
 
       const confirmed = await DialogService.confirm({
         title: "Delete user account",
@@ -87,9 +88,14 @@ export default {
     async handleStatusChange(newStatus) {
       const originalStatus = this.user.account_status;
 
+      const message = `Are you sure you want to change <strong>${this.user.display_name}'s</strong> status from "${originalStatus}" to "${newStatus}"?`;
+
       const confirmed = await DialogService.confirm({
         title: "Change User Status",
-        message: `Are you sure you want to change <strong>${this.user.display_name}'s</strong> status from "${originalStatus}" to "${newStatus}"?`,
+        message:
+          newStatus === "deactivated"
+            ? `<p>${message}</p><p class="mb-0">${DEACTIVATION_EXPLANATION}</p>`
+            : message,
         type: "warning",
       });
 
