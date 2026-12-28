@@ -1943,49 +1943,34 @@ def save_item():
         item["blocks_obj"] = block_store.load_blocks_obj(item)
 
     if "collections" in updated_data:
-        requested_collections = updated_data["collections"]
+        existing = [
+            {"immutable_id": rel["immutable_id"]}
+            for rel in item.get("relationships", [])
+            if rel.get("type") == "collections"
+        ]
+        editable_ids = {
+            c["immutable_id"] for c in _scrub_collections_for_save({"collections": existing})
+        }
+        requested = _scrub_collections_for_save(updated_data)
+        requested_ids = {c["immutable_id"] for c in requested}
 
-        if requested_collections:
-            scrubbed_collections = _scrub_collections_for_save(updated_data)
+        # Always keep existing collections that this user cannot edit, whether or not they were
+        # included in the request
+        kept = [c for c in existing if c["immutable_id"] not in editable_ids]
 
-            if len(scrubbed_collections) != len(requested_collections):
-                existing_collection_relationships = [
-                    rel for rel in item.get("relationships", []) if rel.get("type") == "collections"
-                ]
+        # If the request also includes any other collections that could not be found, then it is
+        # unclear what should be removed, so keep everything
+        kept_ids = {str(c["immutable_id"]) for c in kept}
+        unknown = [
+            c
+            for c in updated_data["collections"] or []
+            if str(c.get("immutable_id")) not in kept_ids
+            and not _scrub_collections_for_save({"collections": [c]})
+        ]
+        if unknown:
+            kept = [c for c in existing if c["immutable_id"] not in requested_ids]
 
-                scrubbed_collection_ids = {c["immutable_id"] for c in scrubbed_collections}
-
-                inaccessible_collections = [
-                    {"immutable_id": rel["immutable_id"]}
-                    for rel in existing_collection_relationships
-                    if rel["immutable_id"] not in scrubbed_collection_ids
-                    and rel["immutable_id"]
-                    not in [c.get("immutable_id") for c in requested_collections]
-                ]
-
-                updated_data["collections"] = inaccessible_collections + scrubbed_collections
-            else:
-                updated_data["collections"] = scrubbed_collections
-        else:
-            existing_collection_relationships = [
-                rel for rel in item.get("relationships", []) if rel.get("type") == "collections"
-            ]
-
-            if existing_collection_relationships:
-                existing_collections = [
-                    {"immutable_id": rel["immutable_id"]}
-                    for rel in existing_collection_relationships
-                ]
-                accessible = _scrub_collections_for_save({"collections": existing_collections})
-
-                if len(accessible) != len(existing_collections):
-                    accessible_ids = {c["immutable_id"] for c in accessible}
-                    inaccessible = [
-                        {"immutable_id": rel["immutable_id"]}
-                        for rel in existing_collection_relationships
-                        if rel["immutable_id"] not in accessible_ids
-                    ]
-                    updated_data["collections"] = inaccessible
+        updated_data["collections"] = kept + requested
 
     item_type = item["type"]
 
