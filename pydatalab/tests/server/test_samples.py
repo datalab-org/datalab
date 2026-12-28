@@ -1515,3 +1515,57 @@ def test_save_item_with_collection_from_search(client, database):
 
     item = client.get(f"/get-item-data/{item_id}").json["item_data"]
     assert [c["collection_id"] for c in item["collections"]] == [collection_id]
+
+
+def test_sample_publications_roundtrip(client):
+    """Publications can be set on a sample at creation, updated via save, and are optional."""
+    assert Sample(item_id="no_publications").publications == []
+
+    item_id = "test_sample_publications"
+    publication = {
+        "doi": "10.1000/example.1",
+        "title": "An example paper",
+        "authors": [{"family": "Curie", "given": "Marie"}, {"name": "The Example Consortium"}],
+        "container_title": "Journal of Examples",
+        "year": 2021,
+        "volume": "12",
+        "page": "345-350",
+        "source": "Crossref",
+    }
+    response = client.post(
+        "/new-sample/",
+        json={"item_id": item_id, "type": "samples", "publications": [publication]},
+    )
+    assert response.status_code == 201, response.json
+
+    response = client.get(f"/get-item-data/{item_id}")
+    assert response.status_code == 200
+    stored = response.json["item_data"]["publications"]
+    assert len(stored) == 1
+    for key, value in publication.items():
+        if key != "authors":
+            assert stored[0][key] == value
+    assert stored[0]["authors"][0]["family"] == "Curie"
+    assert stored[0]["authors"][1]["name"] == "The Example Consortium"
+
+    response = client.post(
+        "/save-item/",
+        json={
+            "item_id": item_id,
+            "data": {"publications": [publication, {"doi": "10.1000/example.2"}]},
+        },
+    )
+    assert response.status_code == 200, response.json
+
+    response = client.get(f"/get-item-data/{item_id}")
+    assert [p["doi"] for p in response.json["item_data"]["publications"]] == [
+        "10.1000/example.1",
+        "10.1000/example.2",
+    ]
+
+    # a publication must have a DOI
+    response = client.post(
+        "/save-item/",
+        json={"item_id": item_id, "data": {"publications": [{"title": "No DOI"}]}},
+    )
+    assert response.status_code == 400, response.json
