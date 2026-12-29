@@ -10,6 +10,7 @@ import {
   registerDynamicItemType,
   itemTypes,
 } from "@/resources.js";
+import { apiUrl } from "@/utils/api_url.js";
 
 import { DialogService } from "@/services/DialogService";
 
@@ -72,7 +73,7 @@ function pollBlockStatus(item_id, block_id, task_id) {
     const delay = attempt <= 5 ? 1000 : 10000;
 
     try {
-      const response = await fetch_get(`${API_URL}/blocks/${task_id}/status`);
+      const response = await fetch_get(apiUrl`/blocks/${task_id}/status`);
 
       if (response.stages && response.stages.length > 0) {
         store.commit("setBlockInfo", {
@@ -370,7 +371,7 @@ export function getSampleList() {
 }
 
 export function getCollectionSampleList(collection_id) {
-  return fetch_get(`${API_URL}/collections/${collection_id}`)
+  return fetch_get(apiUrl`/collections/${collection_id}`)
     .then(function (response_json) {
       store.commit("setCollectionSampleList", response_json);
     })
@@ -441,7 +442,7 @@ export function createGroup(groupData) {
 }
 export function deleteGroup(groupId) {
   console.log("deleteGroup");
-  return fetch_delete(`${API_URL}/groups/${groupId}`)
+  return fetch_delete(apiUrl`/groups/${groupId}`)
     .then(function (response_json) {
       return response_json;
     })
@@ -456,7 +457,7 @@ export function deleteGroup(groupId) {
 
 export function updateGroup(groupId, groupData) {
   console.log("updateGroup", groupData);
-  return fetch_patch(`${API_URL}/groups/${groupId}`, groupData)
+  return fetch_patch(apiUrl`/groups/${groupId}`, groupData)
     .then(function (response_json) {
       return response_json;
     })
@@ -474,7 +475,7 @@ export function addUserToGroup(groupId, userId) {
   const payload = { user_id: userId };
   console.log("Payload:", payload); // Debug
 
-  return fetch_put(`${API_URL}/groups/${groupId}`, payload)
+  return fetch_put(apiUrl`/groups/${groupId}`, payload)
     .then(function (response_json) {
       console.log("Response:", response_json); // Debug
       return response_json;
@@ -489,7 +490,7 @@ export function addUserToGroup(groupId, userId) {
 }
 
 export function removeUserFromGroup(groupId, userId) {
-  return fetch_delete(`${API_URL}/groups/${groupId}/members/${userId}`)
+  return fetch_delete(apiUrl`/groups/${groupId}/members/${userId}`)
     .then(function (response_json) {
       return response_json;
     })
@@ -586,11 +587,11 @@ export function createTag(data) {
 
 export function updateTag(tagId, data) {
   // Update a tag's metadata (name/description/color). Rejects with the server message (e.g. 409).
-  return fetch_patch(`${API_URL}/tags/${tagId}`, { data });
+  return fetch_patch(apiUrl`/tags/${tagId}`, { data });
 }
 
 export function deleteTag(tagId) {
-  return fetch_delete(`${API_URL}/tags/${tagId}`)
+  return fetch_delete(apiUrl`/tags/${tagId}`)
     .then(function (response_json) {
       if (response_json.status !== "success") {
         throw new Error("Failed to delete tag: " + response_json.message);
@@ -768,7 +769,7 @@ export function deleteStartingMaterial(item_id) {
 }
 
 export function deleteCollection(collection_id, collection_summary) {
-  return fetch_delete(`${API_URL}/collections/${collection_id}`)
+  return fetch_delete(apiUrl`/collections/${collection_id}`)
     .then(function (response_json) {
       if (response_json.status !== "success") {
         throw new Error("Failed to delete collection: " + response_json.message);
@@ -810,7 +811,7 @@ export function deleteEquipment(item_id) {
 }
 
 export function removeItemsFromCollection(collection_id, refcodes) {
-  return fetch_delete(`${API_URL}/collections/${collection_id}/items`, {
+  return fetch_delete(apiUrl`/collections/${collection_id}/items`, {
     refcodes: refcodes,
   })
     .then(function (response_json) {
@@ -830,9 +831,9 @@ export function removeItemsFromCollection(collection_id, refcodes) {
 }
 
 export async function getItemData(item_id, accessToken = null) {
-  let url = `${API_URL}/get-item-data/${item_id}`;
+  let url = apiUrl`/get-item-data/${item_id}`;
   if (accessToken) {
-    url += `?at=${accessToken}`;
+    url += `?at=${encodeURIComponent(accessToken)}`;
   }
 
   return fetch_get(url)
@@ -855,9 +856,9 @@ export async function getItemData(item_id, accessToken = null) {
 }
 
 export async function getItemByRefcode(refcode, accessToken = null) {
-  let url = `${API_URL}/items/${refcode}`;
+  let url = apiUrl`/items/${refcode}`;
   if (accessToken) {
-    url += `?at=${accessToken}`;
+    url += `?at=${encodeURIComponent(accessToken)}`;
   }
 
   return fetch_get(url)
@@ -881,7 +882,7 @@ export async function getItemByRefcode(refcode, accessToken = null) {
 }
 
 export async function getCollectionData(collection_id) {
-  return fetch_get(`${API_URL}/collections/${collection_id}`)
+  return fetch_get(apiUrl`/collections/${collection_id}`)
     .then((response_json) => {
       store.commit("setCollectionData", {
         collection_id: collection_id,
@@ -983,18 +984,16 @@ export function updateItemPermissions(refcode, creators = null, groups = null) {
 
   const payload = { creators: creators, groups: groups };
 
-  return fetch_patch(`${API_URL}/items/${refcode}/permissions`, payload).then(
-    function (response_json) {
-      if (response_json.status === "error") {
-        DialogService.error({
-          title: "Permission update failed",
-          message: `Failed to update permissions for item ${refcode}: ${response_json.message}`,
-        });
-        throw new Error(response_json.message);
-      }
-      return response_json;
-    },
-  );
+  return fetch_patch(apiUrl`/items/${refcode}/permissions`, payload).then(function (response_json) {
+    if (response_json.status === "error") {
+      DialogService.error({
+        title: "Permission update failed",
+        message: `Failed to update permissions for item ${refcode}: ${response_json.message}`,
+      });
+      throw new Error(response_json.message);
+    }
+    return response_json;
+  });
 }
 
 export function appendItemPermissions(refcode, creators = null, groups = null) {
@@ -1002,15 +1001,13 @@ export function appendItemPermissions(refcode, creators = null, groups = null) {
 
   const payload = { creators: creators, groups: groups };
 
-  return fetch_put(`${API_URL}/items/${refcode}/permissions`, payload).then(
-    function (response_json) {
-      if (response_json.status === "success") {
-        return response_json;
-      } else {
-        throw new Error(response_json.message);
-      }
-    },
-  );
+  return fetch_put(apiUrl`/items/${refcode}/permissions`, payload).then(function (response_json) {
+    if (response_json.status === "success") {
+      return response_json;
+    } else {
+      throw new Error(response_json.message);
+    }
+  });
 }
 
 export function updateCollectionPermissions(collection_id, creators = null, groups = null) {
@@ -1018,7 +1015,7 @@ export function updateCollectionPermissions(collection_id, creators = null, grou
 
   const payload = { creators: creators, groups: groups };
 
-  return fetch_patch(`${API_URL}/collections/${collection_id}/permissions`, payload)
+  return fetch_patch(apiUrl`/collections/${collection_id}/permissions`, payload)
     .then(function (response_json) {
       if (response_json.status === "error") {
         DialogService.error({
@@ -1092,7 +1089,7 @@ export function saveItem(item_id) {
 
 export function saveCollection(collection_id) {
   var data = store.state.all_collection_data[collection_id];
-  fetch_patch(`${API_URL}/collections/${collection_id}`, { data: data })
+  fetch_patch(apiUrl`/collections/${collection_id}`, { data: data })
     .then(function (response_json) {
       if (response_json.status === "success") {
         store.commit("setSavedCollection", { collection_id: collection_id, isSaved: true });
@@ -1107,7 +1104,7 @@ export function saveCollection(collection_id) {
 }
 
 export function saveUser(user_id, user) {
-  return fetch_patch(`${API_URL}/users/${user_id}`, user)
+  return fetch_patch(apiUrl`/users/${user_id}`, user)
     .then(function (response_json) {
       if (response_json.status === "success") {
         getUserInfo();
@@ -1136,7 +1133,7 @@ export function saveUser(user_id, user) {
 }
 
 export function deleteUser(user_id, expunge = false) {
-  const url = `${API_URL}/users/${user_id}` + (expunge ? "?expunge=true" : "");
+  const url = apiUrl`/users/${user_id}` + (expunge ? "?expunge=true" : "");
   return fetch_delete(url).then(function (response_json) {
     if (response_json.status !== "success") {
       throw new Error(response_json.message || response_json.detail || "User deletion failed");
@@ -1146,7 +1143,7 @@ export function deleteUser(user_id, expunge = false) {
 }
 
 export function saveRole(user_id, role) {
-  return fetch_patch(`${API_URL}/roles/${user_id}`, role)
+  return fetch_patch(apiUrl`/roles/${user_id}`, role)
     .then(function (response_json) {
       if (response_json.status !== "success") {
         throw new Error("Failed to save role: " + (response_json.detail || response_json.message));
@@ -1206,9 +1203,7 @@ export async function fetchRemoteTree(invalidate_cache) {
   if (!(await waitForUserAuth())) return;
 
   var invalidate_cache_param = invalidate_cache ? "1" : "0";
-  var url = new URL(
-    `${API_URL}/list-remote-directories?invalidate_cache=${invalidate_cache_param}`,
-  );
+  var url = new URL(apiUrl`/list-remote-directories?invalidate_cache=${invalidate_cache_param}`);
   store.commit("setRemoteDirectoryTreeIsLoading", true);
   return fetch_get(url)
     .then(function (response_json) {
@@ -1342,7 +1337,7 @@ export async function getAPIKeys() {
 
 export async function deleteAPIKey(id) {
   try {
-    await fetch_delete(`${API_URL}/api-keys/${id}`);
+    await fetch_delete(apiUrl`/api-keys/${id}`);
     return true;
   } catch (error) {
     DialogService.error({
@@ -1369,7 +1364,7 @@ export async function getBlocksInfos() {
 }
 
 export function addItemsToCollection(collection_id, refcodes) {
-  return fetch_post(`${API_URL}/collections/${collection_id}`, {
+  return fetch_post(apiUrl`/collections/${collection_id}`, {
     data: { refcodes },
   })
     .then(function (response_json) {
@@ -1407,7 +1402,7 @@ export async function getSupportedSchemasList() {
 }
 
 export async function getSchema(type) {
-  return fetch_get(`${API_URL}/info/types/${type}`)
+  return fetch_get(apiUrl`/info/types/${type}`)
     .then(function (response_json) {
       if (response_json) {
         return response_json.data;
@@ -1460,7 +1455,7 @@ export async function loadItemSchemas() {
 }
 
 export function saveUserManagers(user_id, managers) {
-  return fetch_patch(`${API_URL}/users/${user_id}/managers`, { managers })
+  return fetch_patch(apiUrl`/users/${user_id}/managers`, { managers })
     .then((response_json) => {
       return response_json;
     })
@@ -1496,8 +1491,8 @@ export function fetchUserActivity(userId = null) {
   }
 
   // If not cached, fetch from API
-  const endpoint = userId ? `/users/${userId}/activity` : "/info/user-activity";
-  return fetch_get(`${API_URL}${endpoint}`).then(function (response_json) {
+  const url = userId ? apiUrl`/users/${userId}/activity` : apiUrl`/info/user-activity`;
+  return fetch_get(url).then(function (response_json) {
     // Store in cache
     store.commit("setUserActivityCache", {
       userId: userId,
@@ -1510,11 +1505,11 @@ export function fetchUserActivity(userId = null) {
 // Rejects with the server's error message; the caller reports it, as it knows what
 // was being exported.
 export async function startCollectionExport(collection_id) {
-  return fetch_post(`${API_URL}/collections/${collection_id}/export`, {});
+  return fetch_post(apiUrl`/collections/${collection_id}/export`, {});
 }
 
 export async function getExportStatus(task_id) {
-  return fetch_get(`${API_URL}/exports/${task_id}/status`)
+  return fetch_get(apiUrl`/exports/${task_id}/status`)
     .then(function (response_json) {
       return response_json;
     })
@@ -1528,13 +1523,13 @@ export async function getExportStatus(task_id) {
 }
 
 export function getExportDownloadUrl(task_id) {
-  return `${API_URL}/exports/${task_id}/download`;
+  return apiUrl`/exports/${task_id}/download`;
 }
 
 // Rejects with the server's error message; the caller reports it, as it knows what
 // was being exported.
 export async function startItemExport(item_id, options = {}) {
-  return fetch_post(`${API_URL}/items/${item_id}/export`, options);
+  return fetch_post(apiUrl`/items/${item_id}/export`, options);
 }
 
 // ****************************************************************************
@@ -1542,7 +1537,7 @@ export async function startItemExport(item_id, options = {}) {
 // ****************************************************************************
 
 export async function getItemVersions(refcode) {
-  return fetch_get(`${API_URL}/items/${refcode}/versions/`)
+  return fetch_get(apiUrl`/items/${refcode}/versions/`)
     .then(function (response_json) {
       return response_json.versions;
     })
@@ -1556,7 +1551,7 @@ export async function getItemVersions(refcode) {
 }
 
 export async function getItemVersion(refcode, versionId) {
-  return fetch_get(`${API_URL}/items/${refcode}/versions/${versionId}/`)
+  return fetch_get(apiUrl`/items/${refcode}/versions/${versionId}/`)
     .then(function (response_json) {
       return response_json.version.data;
     })
@@ -1570,7 +1565,7 @@ export async function getItemVersion(refcode, versionId) {
 }
 
 export async function restoreItemVersion(refcode, versionId) {
-  return fetch_post(`${API_URL}/items/${refcode}/restore-version/`, {
+  return fetch_post(apiUrl`/items/${refcode}/restore-version/`, {
     version_id: versionId,
   })
     .then(function (response_json) {
@@ -1590,7 +1585,7 @@ export async function restoreItemVersion(refcode, versionId) {
 }
 
 export async function compareItemVersions(refcode, versionId1, versionId2) {
-  var url = new URL(`${API_URL}/items/${refcode}/compare-versions/`);
+  var url = new URL(apiUrl`/items/${refcode}/compare-versions/`);
   url.searchParams.append("v1", versionId1);
   url.searchParams.append("v2", versionId2);
 
@@ -1608,7 +1603,7 @@ export async function compareItemVersions(refcode, versionId1, versionId2) {
 }
 
 export function invalidateToken(refcode, tokenId) {
-  return fetch_post(`${API_URL}/items/${refcode}/invalidate-access-token`, {
+  return fetch_post(apiUrl`/items/${refcode}/invalidate-access-token`, {
     // Without an ID, all of the item's tokens would be invalidated: null gives an error instead
     token_id: tokenId ?? null,
   })

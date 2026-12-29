@@ -130,6 +130,7 @@ import QRCodeVue3 from "qrcode-vue3";
 import { DialogService } from "@/services/DialogService";
 
 import { FEDERATION_QR_CODE_RESOLVER_URL, QR_CODE_RESOLVER_URL, API_URL } from "@/resources.js";
+import { apiUrl } from "@/utils/api_url.js";
 
 export default {
   name: "QRCode",
@@ -222,7 +223,7 @@ export default {
       }
 
       try {
-        const response = await fetch(`${API_URL}/items/${this.refcode}/access-token-info`, {
+        const response = await fetch(apiUrl`/items/${this.refcode}/access-token-info`, {
           method: "GET",
           credentials: "include",
         });
@@ -268,7 +269,7 @@ export default {
         this.isGenerating = true;
 
         try {
-          const response = await fetch(`${API_URL}/items/${this.refcode}/issue-access-token`, {
+          const response = await fetch(apiUrl`/items/${this.refcode}/issue-access-token`, {
             method: "POST",
             credentials: "include",
             headers: {
@@ -318,7 +319,7 @@ export default {
       this.errorMessage = null;
 
       try {
-        const response = await fetch(`${API_URL}/items/${this.refcode}/invalidate-access-token`, {
+        const response = await fetch(apiUrl`/items/${this.refcode}/invalidate-access-token`, {
           method: "POST",
           credentials: "include",
           headers: {
