@@ -1,8 +1,10 @@
 """A set of non-exhaustive tests for user permissions in different scenarios."""
 
 from hashlib import sha512
+from io import BytesIO
 
 import pytest
+from bson import ObjectId
 
 
 def test_unverified_user_permissions(unverified_client):
@@ -1028,6 +1030,77 @@ def test_item_loses_inherited_access_when_collection_unshared(admin_client, clie
     assert response.status_code == 200
 
     assert client.get(f"/items/{refcode}").status_code == 404
+
+
+@pytest.mark.parametrize("item_type", ["starting_materials", "equipment"])
+def test_group_restricted_inventory_does_not_inherit_collection_access(
+    client, another_client, admin_client, database, user_id, item_type
+):
+    """Inventory items that are restricted to groups should only be readable by those groups
+    (and their creators), whether or not they are in a collection that others can read."""
+    group_id = ObjectId()
+    database.groups.insert_one(
+        {"_id": group_id, "display_name": "Restricted", "group_id": f"restricted-{item_type}"}
+    )
+    item_id = f"collected-{item_type}"
+    collection_id = f"collection-of-{item_type}"
+
+    response = client.post(
+        "/new-sample/",
+        json={
+            "type": item_type,
+            "item_id": item_id,
+            "creators": [{"immutable_id": str(user_id)}],
+        },
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = client.post(
+        "/upload-file/",
+        data={"item_id": item_id, "replace_file": "null", "file": (BytesIO(b"test"), "test.txt")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 201, response.json
+    file_url = f"/files/{response.json['file_id']}/test.txt"
+
+    response = another_client.put(
+        "/collections",
+        json={
+            "data": {
+                "collection_id": collection_id,
+                "title": "Inventory collection",
+                "starting_members": [{"item_id": item_id}],
+            }
+        },
+    )
+    assert response.status_code == 201, response.json
+    assert response.json["data"]["num_items"] == 1
+
+    def statuses(c):
+        return [c.get(url).status_code for url in (f"/items/{refcode}", file_url)]
+
+    def collection_members(c):
+        response = c.get(f"/collections/{collection_id}")
+        assert response.status_code == 200, response.json
+        return [item["item_id"] for item in response.json["child_items"]]
+
+    assert statuses(another_client) == [200, 200]
+    assert collection_members(another_client) == [item_id]
+
+    # Only the creator can still read the item, as neither user is in the group
+    url = f"/items/{refcode}/permissions"
+    response = admin_client.patch(url, json={"groups": [{"immutable_id": str(group_id)}]})
+    assert response.status_code == 200, response.json
+    assert statuses(client) == [200, 200]
+    assert statuses(another_client) == [404, 403]
+    assert collection_members(another_client) == []
+
+    # Removing the restriction makes it readable again
+    response = admin_client.patch(url, json={"groups": []})
+    assert response.status_code == 200, response.json
+    assert statuses(another_client) == [200, 200]
+    assert collection_members(another_client) == [item_id]
 
 
 def test_copy_from_private_item_requires_read_access(client, another_client, database):

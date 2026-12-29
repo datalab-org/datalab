@@ -23,6 +23,14 @@ These items are readable and editable by all users, unless they have been restri
 groups, in which case only members of those groups can access them.
 """
 
+NO_GROUP_PERM = {
+    "$or": [
+        {"group_ids": {"$size": 0}},
+        {"group_ids": {"$exists": False}},
+    ]
+}
+"""Query matching documents that have not been shared with, or restricted to, any groups."""
+
 
 class Key(BaseModel):
     user: PyObjectId
@@ -247,13 +255,6 @@ def _get_base_permissions(
         )
         return {}
 
-    no_group_perm = {
-        "$or": [
-            {"group_ids": {"$size": 0}},
-            {"group_ids": {"$exists": False}},
-        ]
-    }
-
     # Items with no creators are public, unless they have been restricted to specific groups
     null_perm = {
         "$and": [
@@ -264,7 +265,7 @@ def _get_base_permissions(
                     {"creator_ids": {"$exists": False}},
                 ]
             },
-            no_group_perm,
+            NO_GROUP_PERM,
         ]
     }
     if current_user.is_authenticated and current_user.person is not None:
@@ -307,7 +308,7 @@ def _get_base_permissions(
         # any groups, regardless of whether they have creators (e.g., equipment maintainers)
         inventory_perm = {
             "type": {"$in": list(INVENTORY_TYPES)},
-            "$or": [*no_group_perm["$or"], {"group_ids": {"$in": user_group_ids}}],
+            "$or": [*NO_GROUP_PERM["$or"], {"group_ids": {"$in": user_group_ids}}],
         }
 
         if user_only:
@@ -387,6 +388,8 @@ def get_default_permissions(
     current user can read — i.e., items inherit read access from collections
     they are members of. Write paths (`user_only=True`) never inherit;
     collection membership grants read but not edit/delete on member items.
+    Inventory items that have been restricted to groups do not inherit read
+    access either, as only members of those groups should be able to access them.
 
     Parameters:
         user_only: Whether to exclude items that also have no attached user (`False`),
@@ -422,7 +425,8 @@ def get_default_permissions(
     inheritance = {
         "relationships": {
             "$elemMatch": {"type": "collections", "immutable_id": {"$in": collection_ids}}
-        }
+        },
+        "$or": [{"type": {"$nin": list(INVENTORY_TYPES)}}, NO_GROUP_PERM],
     }
 
     if "$or" in base and len(base) == 1:
