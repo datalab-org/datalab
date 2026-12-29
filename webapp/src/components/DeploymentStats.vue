@@ -14,8 +14,7 @@
 
     <template v-else>
       <p v-if="headline" class="text-secondary mb-3">
-        Since <strong>{{ headline.since }}</strong
-        >, this <i>datalab</i> has recorded
+        Since <strong>{{ headline.since }}</strong>, this <i>datalab</i> has recorded
         <span class="h2 font-weight-bold text-dark mx-1">{{
           headline.items.toLocaleString()
         }}</span>
