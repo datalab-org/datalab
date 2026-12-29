@@ -40,7 +40,7 @@
               v-for="block_id in display_order"
               :key="block_id"
               class="contents-item"
-              @click="scrollToID($event, block_id)"
+              @click="scrollToID($event, `block-${block_id}`)"
             >
               <span class="contents-blocktitle">{{ blocks[block_id].title }}</span>
             </li>
@@ -66,7 +66,7 @@
             v-for="block_id in display_order"
             :key="block_id"
             class="contents-item"
-            @click="scrollToID($event, block_id)"
+            @click="scrollToID($event, `block-${block_id}`)"
           >
             <span class="contents-blocktitle">{{ blocks[block_id].title }}</span>
           </li>

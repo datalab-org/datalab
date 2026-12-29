@@ -438,7 +438,7 @@ export default {
       });
       var block_id = await addABlock(this.item_id, blockType, index);
       // close the dropdown and scroll to the new block
-      var new_block_el = document.getElementById(block_id);
+      var new_block_el = document.getElementById(`block-${block_id}`);
       this.isLoadingNewBlock = false;
       new_block_el?.scrollIntoView({
         behavior: "smooth",
