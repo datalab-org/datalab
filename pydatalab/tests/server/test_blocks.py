@@ -497,11 +497,11 @@ def test_uninstalled_block_types_rejected_when_allow_lists_set(
         return admin_client.post("/save-item/", json={"item_id": item_id, "data": item_data})
 
     # Without any allow list, unknown blocks are still stored as `notsupported`
-    response = save_with_uninstalled_block("unknown-block-no-allow-list")
+    response = save_with_uninstalled_block("unknownblock000")
     assert response.status_code == 200, response.json
 
     monkeypatch.setattr(CONFIG, "BLOCK_TYPE_ALLOW_LIST", ["comment"])
-    response = save_with_uninstalled_block("unknown-block-block-allow-list")
+    response = save_with_uninstalled_block("unknownblock001")
     assert response.status_code == 403
 
     monkeypatch.setattr(CONFIG, "BLOCK_TYPE_ALLOW_LIST", None)
@@ -510,12 +510,12 @@ def test_uninstalled_block_types_rejected_when_allow_lists_set(
         "ITEM_TYPE_ALLOW_LIST",
         [ItemTypeAllowListEntry(type="samples", block_type_allow_list=None)],
     )
-    response = save_with_uninstalled_block("unknown-block-item-allow-list")
+    response = save_with_uninstalled_block("unknownblock002")
     assert response.status_code == 403
 
     # The block accepted before the restriction remains saveable
     item_data = admin_client.get(f"/get-item-data/{item_id}").json["item_data"]
-    assert "unknown-block-no-allow-list" in item_data["blocks_obj"]
+    assert "unknownblock000" in item_data["blocks_obj"]
     response = admin_client.post("/save-item/", json={"item_id": item_id, "data": item_data})
     assert response.status_code == 200, response.json
 
@@ -619,7 +619,7 @@ def test_create_item_ignores_blocks(client, database, batch):
     so that, e.g., Bokeh plots (which can contain JavaScript) only come from block code.
     """
     item_id = f"create-item-ignores-blocks-{batch}"
-    block_id = "generatedblock"
+    block_id = "generatedblock0"
     sample = {
         "item_id": item_id,
         "type": "samples",
@@ -1457,6 +1457,32 @@ def test_invalid_block_ids_rejected_on_item_creation(
     sample_data["blocks_obj"] = {bad_block_id: {"block_id": bad_block_id, "blocktype": "comment"}}
     response = admin_client.post("/new-sample/", json=sample_data)
     assert response.status_code == 400, response.json
+
+
+@pytest.mark.parametrize(
+    "chosen_id", ["__proto__", "constructor", "my-block", "mermaid-0", "A" * 15]
+)
+def test_new_blocks_must_use_generated_ids(client, database, insert_default_sample, chosen_id):
+    """Blocks that already exist can keep an ID in another format, but new ones cannot use one."""
+    item_id = insert_default_sample.item_id
+    block = {"item_id": item_id, "block_id": chosen_id, "blocktype": "comment"}
+
+    def save():
+        item_data = client.get(f"/get-item-data/{item_id}").json["item_data"]
+        item_data["blocks_obj"] = {chosen_id: block}
+        item_data["display_order"] = [chosen_id]
+        return client.post("/save-item/", json={"item_id": item_id, "data": item_data})
+
+    response = save()
+    assert response.status_code == 400, response.json
+    assert "for new block" in response.json["message"]
+
+    database.items.update_one(
+        {"item_id": item_id},
+        {"$set": {"blocks_obj": {chosen_id: block}, "display_order": [chosen_id]}},
+    )
+    response = save()
+    assert response.status_code == 200, response.json
 
 
 @pytest.mark.parametrize(
