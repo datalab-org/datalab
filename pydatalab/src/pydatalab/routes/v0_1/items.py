@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import re
 import secrets
 from hashlib import sha512
 from typing import Literal, get_args, get_origin
@@ -39,6 +40,7 @@ from pydatalab.models import (
 from pydatalab.models.items import Item
 from pydatalab.models.relationships import RelationshipType
 from pydatalab.models.utils import (
+    NEW_BLOCK_ID_REGEX,
     Constituent,
     InlineSubstance,
     construct_location_hierarchy,
@@ -624,7 +626,8 @@ def _check_incoming_block_types(
     and the deployment's block availability settings.
 
     - Every block ID (both the `blocks_obj` key and the block's own `block_id`, which
-      must agree) must match `BLOCK_ID_REGEX` (400 otherwise).
+      must agree) must match `BLOCK_ID_REGEX`, and those of new blocks must also match
+      `NEW_BLOCK_ID_REGEX` (400 otherwise).
     - Every block must be a dict with a string `blocktype` (400 otherwise).
     - Existing blocks (those in `stored_payloads`) may not change their `blocktype` (400).
     - Existing blocks otherwise remain editable if their type becomes unavailable.
@@ -660,6 +663,11 @@ def _check_incoming_block_types(
                     f"from {stored_type!r} to {block_type!r}."
                 )
             continue
+
+        if not re.fullmatch(NEW_BLOCK_ID_REGEX, block_id):
+            raise BadRequest(
+                f"Invalid ID {block_id!r} for new block: must match {NEW_BLOCK_ID_REGEX!r}."
+            )
 
         if block_type not in BLOCK_TYPES:
             if CONFIG.BLOCK_TYPE_ALLOW_LIST is not None or CONFIG.ITEM_TYPE_ALLOW_LIST is not None:

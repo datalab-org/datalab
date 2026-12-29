@@ -510,7 +510,7 @@ def test_save_item_reconciliation(sample_with_block, admin_client, database):
     assert database.block_versions.count_documents({"block_immutable_id": immutable_id}) == 1
 
     # A payload with an unknown block_id births a *referenced* block
-    new_block_id = "clientmadeblock1"
+    new_block_id = "clientmadeblock"
     item_data = _get_item_data(admin_client, sample_id)
     item_data.setdefault("blocks_obj", {})[new_block_id] = {
         "blocktype": "comment",
@@ -938,7 +938,7 @@ def test_save_item_without_write_access_leaves_blocks_untouched(
     assert database.blocks.find_one({"_id": immutable_id}) is not None
 
     # Modifying the block, or adding a new one, must not land either
-    new_block_id = "readonlynewblock"
+    new_block_id = "readonlynewbloc"
     edit_payload = {
         "item_id": sample_id,
         "data": {
