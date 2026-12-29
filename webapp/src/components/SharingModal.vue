@@ -198,6 +198,9 @@ export default {
     headerName() {
       return this.isCollection ? this.collectionId : this.itemId;
     },
+    collectionsNotice() {
+      return "It will also be removed from the collections of anyone who can no longer edit it.";
+    },
     creators() {
       return this.sourceData.creators || [];
     },
@@ -250,9 +253,9 @@ export default {
       }
       const confirmed = await DialogService.confirm({
         title: "Update Permissions",
-        message: `Update the people with access to this ${
-          this.isCollection ? "collection" : "item"
-        }?`,
+        message: this.isCollection
+          ? "Update the people with access to this collection?"
+          : `Update the people with access to this item? ${this.collectionsNotice}`,
         type: "warning",
       });
       if (!confirmed) {
@@ -287,9 +290,9 @@ export default {
       }
       const confirmed = await DialogService.confirm({
         title: "Update Permissions",
-        message: `Update the groups with access to this ${
-          this.isCollection ? "collection" : "item"
-        }?`,
+        message: this.isCollection
+          ? "Update the groups with access to this collection?"
+          : `Update the groups with access to this item? ${this.collectionsNotice}`,
         type: "warning",
       });
       if (!confirmed) {

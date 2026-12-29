@@ -1032,27 +1032,44 @@ def test_item_loses_inherited_access_when_collection_unshared(admin_client, clie
     assert client.get(f"/items/{refcode}").status_code == 404
 
 
+def _create_collection(client, collection_id, item_id):
+    response = client.put(
+        "/collections",
+        json={
+            "data": {
+                "collection_id": collection_id,
+                "title": collection_id,
+                "starting_members": [{"item_id": item_id}],
+            }
+        },
+    )
+    assert response.status_code == 201, response.json
+    assert response.json["data"]["num_items"] == 1
+
+
+def _collection_members(client, collection_id):
+    response = client.get(f"/collections/{collection_id}")
+    assert response.status_code == 200, response.json
+    return [item["item_id"] for item in response.json["child_items"]]
+
+
 @pytest.mark.parametrize("item_type", ["starting_materials", "equipment"])
-def test_group_restricted_inventory_does_not_inherit_collection_access(
-    client, another_client, admin_client, database, user_id, item_type
+def test_restricting_inventory_removes_it_from_collections_of_others(
+    client, another_client, admin_client, database, user_id, another_user_id, item_type
 ):
-    """Inventory items that are restricted to groups should only be readable by those groups
-    (and their creators), whether or not they are in a collection that others can read."""
+    """When an inventory item is restricted to a group, it should be removed from the collections
+    of users outside the group, but members of the group can still share it via theirs."""
     group_id = ObjectId()
     database.groups.insert_one(
         {"_id": group_id, "display_name": "Restricted", "group_id": f"restricted-{item_type}"}
     )
-    item_id = f"collected-{item_type}"
-    collection_id = f"collection-of-{item_type}"
+    database.users.update_one({"_id": user_id}, {"$push": {"groups": {"immutable_id": group_id}}})
 
-    response = client.post(
-        "/new-sample/",
-        json={
-            "type": item_type,
-            "item_id": item_id,
-            "creators": [{"immutable_id": str(user_id)}],
-        },
-    )
+    item_id = f"collected-{item_type}"
+    member_collection = f"member-{item_type}"
+    outside_collection = f"outside-{item_type}"
+
+    response = client.post("/new-sample/", json={"type": item_type, "item_id": item_id})
     assert response.status_code == 201, response.json
     refcode = response.json["sample_list_entry"]["refcode"]
 
@@ -1064,43 +1081,101 @@ def test_group_restricted_inventory_does_not_inherit_collection_access(
     assert response.status_code == 201, response.json
     file_url = f"/files/{response.json['file_id']}/test.txt"
 
-    response = another_client.put(
-        "/collections",
-        json={
-            "data": {
-                "collection_id": collection_id,
-                "title": "Inventory collection",
-                "starting_members": [{"item_id": item_id}],
-            }
-        },
-    )
-    assert response.status_code == 201, response.json
-    assert response.json["data"]["num_items"] == 1
-
     def statuses(c):
         return [c.get(url).status_code for url in (f"/items/{refcode}", file_url)]
 
-    def collection_members(c):
-        response = c.get(f"/collections/{collection_id}")
-        assert response.status_code == 200, response.json
-        return [item["item_id"] for item in response.json["child_items"]]
-
+    _create_collection(client, member_collection, item_id)
+    _create_collection(another_client, outside_collection, item_id)
     assert statuses(another_client) == [200, 200]
-    assert collection_members(another_client) == [item_id]
 
-    # Only the creator can still read the item, as neither user is in the group
-    url = f"/items/{refcode}/permissions"
-    response = admin_client.patch(url, json={"groups": [{"immutable_id": str(group_id)}]})
+    response = client.patch(
+        f"/items/{refcode}/permissions", json={"groups": [{"immutable_id": str(group_id)}]}
+    )
     assert response.status_code == 200, response.json
     assert statuses(client) == [200, 200]
     assert statuses(another_client) == [404, 403]
-    assert collection_members(another_client) == []
+    assert _collection_members(another_client, outside_collection) == []
+    assert _collection_members(client, member_collection) == [item_id]
 
-    # Removing the restriction makes it readable again
-    response = admin_client.patch(url, json={"groups": []})
+    # The item cannot be added back by somebody who cannot edit it
+    response = another_client.post(
+        f"/collections/{outside_collection}", json={"data": {"refcodes": [refcode]}}
+    )
+    assert response.status_code == 404
+
+    # Members of the group can still choose to share the item via a collection
+    response = client.patch(
+        f"/collections/{member_collection}/permissions",
+        json={"creators": [{"immutable_id": str(i)} for i in (user_id, another_user_id)]},
+    )
     assert response.status_code == 200, response.json
     assert statuses(another_client) == [200, 200]
-    assert collection_members(another_client) == [item_id]
+    assert _collection_members(another_client, member_collection) == [item_id]
+
+    database.users.update_one({"_id": user_id}, {"$pull": {"groups": {"immutable_id": group_id}}})
+
+
+@pytest.mark.parametrize("is_manager", [False, True])
+def test_removing_creator_removes_item_from_their_collections(
+    client, another_client, admin_client, database, user_id, another_user_id, is_manager
+):
+    """When a creator is removed from an item, it should also be removed from their collections,
+    unless they can still edit it as the manager of another creator."""
+    item_id = f"shared-sample-{is_manager}"
+    owner_collection = f"owner-{is_manager}"
+    other_collection = f"other-{is_manager}"
+    admin_collection = f"admin-{is_manager}"
+    creators = [{"immutable_id": str(i)} for i in (user_id, another_user_id)]
+
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": item_id})
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+    url = f"/items/{refcode}/permissions"
+    assert client.patch(url, json={"creators": creators}).status_code == 200
+
+    _create_collection(client, owner_collection, item_id)
+    _create_collection(another_client, other_collection, item_id)
+    _create_collection(admin_client, admin_collection, item_id)
+
+    if is_manager:
+        database.users.update_one({"_id": user_id}, {"$set": {"managers": [another_user_id]}})
+
+    response = client.patch(url, json={"creators": creators[:1]})
+    assert response.status_code == 200, response.json
+
+    assert _collection_members(client, owner_collection) == [item_id]
+    assert _collection_members(admin_client, admin_collection) == [item_id]
+    assert _collection_members(another_client, other_collection) == ([item_id] * is_manager)
+    assert another_client.get(f"/items/{refcode}").status_code == (200 if is_manager else 404)
+
+    database.users.update_one({"_id": user_id}, {"$unset": {"managers": ""}})
+
+
+def test_unrelated_sharing_changes_keep_collections(
+    client, admin_client, another_client, database, user_id, another_user_id, group_id
+):
+    """Items should stay in a collection whose creators could not edit them in the first place,
+    e.g., if they were added by an admin."""
+    item_id = "sample-added-by-admin"
+    collection_id = "collection-of-non-editor"
+
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": item_id})
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = another_client.put(
+        "/collections", json={"data": {"collection_id": collection_id, "title": "Test"}}
+    )
+    assert response.status_code == 201, response.json
+    response = admin_client.post(
+        f"/collections/{collection_id}", json={"data": {"refcodes": [refcode]}}
+    )
+    assert response.status_code == 200, response.json
+
+    for groups in ([{"immutable_id": str(group_id)}], []):
+        response = client.patch(f"/items/{refcode}/permissions", json={"groups": groups})
+        assert response.status_code == 200, response.json
+        assert _collection_members(another_client, collection_id) == [item_id]
 
 
 def test_copy_from_private_item_requires_read_access(client, another_client, database):

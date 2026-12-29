@@ -23,14 +23,6 @@ These items are readable and editable by all users, unless they have been restri
 groups, in which case only members of those groups can access them.
 """
 
-NO_GROUP_PERM = {
-    "$or": [
-        {"group_ids": {"$size": 0}},
-        {"group_ids": {"$exists": False}},
-    ]
-}
-"""Query matching documents that have not been shared with, or restricted to, any groups."""
-
 
 class Key(BaseModel):
     user: PyObjectId
@@ -255,6 +247,13 @@ def _get_base_permissions(
         )
         return {}
 
+    no_group_perm = {
+        "$or": [
+            {"group_ids": {"$size": 0}},
+            {"group_ids": {"$exists": False}},
+        ]
+    }
+
     # Items with no creators are public, unless they have been restricted to specific groups
     null_perm = {
         "$and": [
@@ -265,7 +264,7 @@ def _get_base_permissions(
                     {"creator_ids": {"$exists": False}},
                 ]
             },
-            NO_GROUP_PERM,
+            no_group_perm,
         ]
     }
     if current_user.is_authenticated and current_user.person is not None:
@@ -308,7 +307,7 @@ def _get_base_permissions(
         # any groups, regardless of whether they have creators (e.g., equipment maintainers)
         inventory_perm = {
             "type": {"$in": list(INVENTORY_TYPES)},
-            "$or": [*NO_GROUP_PERM["$or"], {"group_ids": {"$in": user_group_ids}}],
+            "$or": [*no_group_perm["$or"], {"group_ids": {"$in": user_group_ids}}],
         }
 
         if user_only:
@@ -341,6 +340,74 @@ def can_assign_groups(group_ids: list[ObjectId]) -> bool:
 
     user_group_ids = {group.immutable_id for group in current_user.person.groups or []}
     return set(group_ids) <= user_group_ids
+
+
+def _get_item_editor_ids(
+    item_type: str, creator_ids: list[ObjectId], group_ids: list[ObjectId]
+) -> set[ObjectId] | None:
+    """Return the IDs of all users that could edit an item with the given type and
+    permissions, or `None` if every user could.
+
+    The status of each account is ignored, as deactivated accounts can be reactivated.
+
+    """
+    is_inventory = item_type in INVENTORY_TYPES
+    if is_inventory and not group_ids:
+        return None
+
+    db = get_database()
+    editor_ids = set(creator_ids)
+    editor_ids.update(db.users.distinct("managers", {"_id": {"$in": creator_ids}}))
+    editor_ids.update(db.roles.distinct("_id", {"role": UserRole.ADMIN}))
+    if is_inventory:
+        editor_ids.update(db.users.distinct("_id", {"groups.immutable_id": {"$in": group_ids}}))
+
+    return editor_ids
+
+
+def find_collections_without_editors(
+    item: dict[str, Any], creator_ids: list[ObjectId], group_ids: list[ObjectId]
+) -> list[ObjectId]:
+    """Find the collections that an item should be removed from when its permissions change.
+
+    Items inherit read access from their collections, so a user who can no longer edit an
+    item should not be able to keep reading and sharing it via their own collection.
+    These are the collections where at least one creator can edit the item with its current
+    permissions, but none could with the new ones. Any other collections are left alone, e.g.,
+    those that an admin added the item to on behalf of somebody else.
+
+    Parameters:
+        item: The current item, including its `type`, `creator_ids`, `group_ids` and `relationships`.
+        creator_ids: The new creators of the item.
+        group_ids: The new groups of the item.
+
+    Returns:
+        The database IDs of the collections.
+
+    """
+    collection_ids = [
+        rel["immutable_id"]
+        for rel in item.get("relationships") or []
+        if rel.get("type") == "collections"
+    ]
+    if not collection_ids:
+        return []
+
+    old_editor_ids = _get_item_editor_ids(
+        item["type"], item.get("creator_ids") or [], item.get("group_ids") or []
+    )
+    new_editor_ids = _get_item_editor_ids(item["type"], creator_ids, group_ids)
+
+    def has_editor(collection: dict[str, Any], editor_ids: set[ObjectId] | None) -> bool:
+        return editor_ids is None or bool(editor_ids & set(collection.get("creator_ids") or []))
+
+    return [
+        collection["_id"]
+        for collection in get_database().collections.find(
+            {"_id": {"$in": collection_ids}}, {"creator_ids": 1}
+        )
+        if has_editor(collection, old_editor_ids) and not has_editor(collection, new_editor_ids)
+    ]
 
 
 def check_creators_exist(
@@ -388,8 +455,6 @@ def get_default_permissions(
     current user can read — i.e., items inherit read access from collections
     they are members of. Write paths (`user_only=True`) never inherit;
     collection membership grants read but not edit/delete on member items.
-    Inventory items that have been restricted to groups do not inherit read
-    access either, as only members of those groups should be able to access them.
 
     Parameters:
         user_only: Whether to exclude items that also have no attached user (`False`),
@@ -425,8 +490,7 @@ def get_default_permissions(
     inheritance = {
         "relationships": {
             "$elemMatch": {"type": "collections", "immutable_id": {"$in": collection_ids}}
-        },
-        "$or": [{"type": {"$nin": list(INVENTORY_TYPES)}}, NO_GROUP_PERM],
+        }
     }
 
     if "$or" in base and len(base) == 1:
