@@ -463,3 +463,64 @@ def test_save_bdf_mixed_type_state_column(tmp_path, state_dtype):
     assert len(cached) == len(raw_df)
     assert BDF_REQUIRED_COLUMNS.issubset(set(cached.columns))
     assert not navani_cols.intersection(cached.columns)
+
+
+def test_block_extension_runs_when_plotting_fails(tmp_path, monkeypatch):
+    """Extensions get the full source data, even if generating the plot itself fails."""
+    import shutil
+
+    from bson import ObjectId
+
+    from pydatalab import bokeh_plots
+    from pydatalab.blocks.extensions import BLOCK_EXTENSIONS, BlockExtension
+
+    src = Path(shutil.copy(MPR_FILE, tmp_path / MPR_FILE.name))
+    monkeypatch.setattr(
+        CycleBlock,
+        "get_block_file",
+        lambda *_, **__: {"name": src.name, "location": str(src), "last_modified": None},
+    )
+    monkeypatch.setattr(CycleBlock, "_get_characteristic_mass_g", lambda self: None)
+
+    def broken_plot(*_, **__):
+        raise RuntimeError("Plotting failed")
+
+    monkeypatch.setattr(bokeh_plots, "double_axes_echem_plot", broken_plot)
+
+    calls = []
+
+    class RowCount(BlockExtension):
+        name = "row_count"
+        blocktype = "cycle"
+
+        def compute(self, block, data):
+            calls.append(data)
+            return {"n_rows": len(data["unfiltered_df"])}
+
+    monkeypatch.setitem(BLOCK_EXTENSIONS, "cycle", [RowCount()])
+
+    block = CycleBlock(item_id="test", init_data={"file_ids": [ObjectId()]})
+    web_data = block.to_web()
+    assert "Plotting failed" in web_data["errors"][0]
+
+    assert len(calls) == 1
+    # Includes instrument-specific columns that are dropped from the BDF cache
+    assert "Ns" in calls[0]["unfiltered_df"].columns
+    assert "charge capacity (mAh)" in calls[0]["cycle_summary_df"].columns
+    assert web_data["computed"] == {"row_count": {"n_rows": len(calls[0]["unfiltered_df"])}}
+
+
+def test_block_extension_skipped_without_files(monkeypatch):
+    from pydatalab.blocks.extensions import BLOCK_EXTENSIONS, BlockExtension
+
+    class Unreachable(BlockExtension):
+        name = "unreachable"
+        blocktype = "cycle"
+
+        def compute(self, block, data):
+            raise AssertionError("Should not be called")
+
+    monkeypatch.setitem(BLOCK_EXTENSIONS, "cycle", [Unreachable()])
+    web_data = CycleBlock(item_id="test").to_web()
+    assert "warnings" not in web_data
+    assert "computed" not in web_data

@@ -4,6 +4,7 @@
 Each block type is a specialised component that handles specific kinds of data and operations, making it easy to extend the system's capabilities without modifying the core architecture.
 Typically, a given technique (e.g., XRD, NMR) will have its own block.
 Blocks can be implemented either in the main package, or as a plugin (see ["Plugins"](../plugins.md)).
+Plugins can also add results to an existing block with a [block extension](../plugins.md#block-extensions).
 
 Data blocks are modular components that:
 

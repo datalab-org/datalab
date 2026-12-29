@@ -18,6 +18,7 @@ from werkzeug.exceptions import NotFound
 
 from pydatalab import __version__
 from pydatalab.apps import BLOCK_TYPES, is_block_type_available
+from pydatalab.blocks.extensions import BLOCK_EXTENSIONS
 from pydatalab.config import CONFIG
 from pydatalab.deployment_stats import (
     STATS_REFRESH_INTERVAL,
@@ -230,6 +231,14 @@ def list_block_types():
                         "accepted_file_extensions": getattr(block, "accepted_file_extensions", []),
                         "multi_file": getattr(block, "multi_file", False),
                         "available": is_block_type_available(block_type),
+                        "extensions": [
+                            {
+                                "name": extension.name,
+                                "description": extension.description,
+                                "version": extension.version,
+                            }
+                            for extension in BLOCK_EXTENSIONS.get(block_type, [])
+                        ],
                     },
                 )
                 for block_type, block in BLOCK_TYPES.items()
