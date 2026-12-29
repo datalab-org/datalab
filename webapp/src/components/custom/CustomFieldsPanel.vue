@@ -172,8 +172,8 @@
         </p>
         <p class="mb-0">
           <strong>Keep number:</strong> preserve {{ pendingUnitChange.displayedValue }} and
-          reinterpret it as <strong>{{ pendingUnitChange.toUnit }}</strong
-          >. This changes the stored quantity.
+          reinterpret it as <strong>{{ pendingUnitChange.toUnit }}</strong>. This changes the stored
+          quantity.
         </p>
       </template>
     </DialogModal>

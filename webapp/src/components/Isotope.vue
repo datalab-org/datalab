@@ -1,7 +1,6 @@
 <template>
   <span v-if="isotopeString">
-    <sup>{{ isotopeFormat[1] }}</sup
-    >{{ isotopeFormat[2] }}
+    <sup>{{ isotopeFormat[1] }}</sup>{{ isotopeFormat[2] }}
   </span>
   <!-- <span v-else><i>no isotope found</i></span> -->
 </template>
