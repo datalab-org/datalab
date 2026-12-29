@@ -505,9 +505,7 @@ Cypress.Commands.add("addBlockFromTopDropdown", (blockName) => {
   cy.get('[data-testid="add-block-button-top"]').click();
   cy.get('[data-testid="add-block-dropdown"]').contains(blockName).click();
   return cy.wait("@addDataBlock").then((interception) => {
-    // The block element carries the block ID as its DOM id, which may start with
-    // a digit, so match on the attribute rather than with an `#id` selector.
     const blockId = interception.response.body.new_block_obj.block_id;
-    return cy.get(`[id="${blockId}"]`);
+    return cy.get(`#block-${blockId}`);
   });
 });

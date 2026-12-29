@@ -10,6 +10,18 @@ export function loadMermaid() {
           startOnLoad: false,
           theme: "default",
           securityLevel: "sandbox",
+          // Settings that cannot be changed by the diagrams themselves: the defaults, plus those
+          // for how the IDs of their elements are generated
+          secure: [
+            "secure",
+            "securityLevel",
+            "startOnLoad",
+            "maxTextSize",
+            "suppressErrorRendering",
+            "maxEdges",
+            "deterministicIds",
+            "deterministicIDSeed",
+          ],
         });
         return mermaid;
       })
