@@ -13,25 +13,47 @@ jobs:
 
   check-ci:
     # Only release commits that passed CI on `main`, including the e2e tests against the
-    # production images, which do not run on PRs. If CI is still running, or was re-run
-    # after a flaky failure, re-run this workflow once it has passed.
+    # production images, which do not run on PRs. If CI is still running, wait for it. If it
+    # failed and then passed after being re-run, this workflow must also be re-run.
     name: "Check CI passed on the release commit"
     runs-on: ubuntu-latest
     if: github.repository == 'datalab-org/datalab' && startsWith(github.ref, 'refs/tags/v')
+    timeout-minutes: 70
     permissions:
       actions: read
     steps:
-    - name: Check the CI run for the release commit
+    - name: Wait for the CI run for the release commit
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        conclusion=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}&event=push" \
-          --jq '[.workflow_runs[] | select(.name == "CI tests")][0].conclusion // "missing"')
-        echo "CI on ${{ github.sha }}: $conclusion"
-        if [ "$conclusion" != "success" ]; then
-          echo "::error::CI has not passed on the release commit (${conclusion}); was it released from main?"
-          exit 1
-        fi
+        # Check every 30 seconds for up to an hour, but only allow 5 minutes for a run to appear
+        for attempt in $(seq 1 120); do
+          # The conclusion is null until the run has completed. API errors are retried.
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" \
+            --jq '.workflow_runs[0] | if . == null then "missing" else .conclusion // "running" end') \
+            || result="unknown"
+          echo "CI on $GITHUB_SHA: $result"
+
+          case "$result" in
+            success) exit 0 ;;
+            running | unknown) ;;
+            missing)
+              if [ "$attempt" -ge 10 ]; then
+                echo "::error::No CI run was found for the release commit; was it released from main?"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::CI did not pass on the release commit ($result)."
+              exit 1
+              ;;
+          esac
+
+          sleep 30
+        done
+
+        echo "::error::Timed out waiting for CI on the release commit."
+        exit 1
 
   publish-to-pypi:
     name: "Publish on PyPI"
