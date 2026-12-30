@@ -316,6 +316,50 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
     database.users.delete_one({"_id": other_user_id})
 
 
+@pytest.mark.parametrize("destination", ["image", "iframe", "empty", "script"])
+def test_magic_link_must_be_opened_as_page(session_client, app, user_id, destination):
+    """Links that are loaded by another page must not change who is logged in."""
+    with app.app_context():
+        token = _generate_and_store_token("another-identity@datalab-org.io", intent="register")
+
+    response = session_client.get(
+        f"/login/email?token={token}", headers={"Sec-Fetch-Dest": destination}
+    )
+    assert response.status_code == 403
+    with session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user_id)
+
+
+def test_magic_link_opened_as_page(unauthenticated_session_client, app, database, user_id):
+    email = "opened-as-page@datalab-org.io"
+    database.users.update_one(
+        {"_id": user_id},
+        {
+            "$push": {
+                "identities": {
+                    "identity_type": "email",
+                    "identifier": email,
+                    "name": email,
+                    "verified": True,
+                }
+            }
+        },
+    )
+    with app.app_context():
+        token = _generate_and_store_token(email, intent="login")
+    try:
+        response = unauthenticated_session_client.get(
+            f"/login/email?token={token}", headers={"Sec-Fetch-Dest": "document"}
+        )
+        assert response.status_code == 307
+        with unauthenticated_session_client.session_transaction() as sess:
+            assert sess["_user_id"] == str(user_id)
+    finally:
+        database.users.update_one(
+            {"_id": user_id}, {"$pull": {"identities": {"identifier": email}}}
+        )
+
+
 # ──────────────────────────────────────────────
 # API key tests
 # ──────────────────────────────────────────────
