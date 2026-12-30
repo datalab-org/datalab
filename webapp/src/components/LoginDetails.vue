@@ -12,8 +12,7 @@
         @click="isUserDropdownVisible = !isUserDropdownVisible"
       >
         <UserBubbleLogin :creator="user" :size="24" />&nbsp;
-        <span class="user-display-name">{{ userDisplayName }}</span
-        >&nbsp;
+        <span class="user-display-name">{{ userDisplayName }}</span>&nbsp;
       </button>
       <div
         v-show="isUserDropdownVisible"

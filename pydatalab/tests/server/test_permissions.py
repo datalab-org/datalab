@@ -1,5 +1,9 @@
 """A set of non-exhaustive tests for user permissions in different scenarios."""
 
+from hashlib import sha512
+
+import pytest
+
 
 def test_unverified_user_permissions(unverified_client):
     """Test permissions for an unverified user."""
@@ -204,6 +208,87 @@ def test_group_permissions(client, another_client, user_id, another_user_id, gro
 
     # Also removes read access
     assert another_client.get(f"/items/{refcode}").status_code == 404
+
+
+def test_deactivated_user_loses_group_access(
+    client, another_client, deactivated_client, database, deactivated_user_id, group_id
+):
+    """Deactivated accounts keep their group memberships (so they can be reactivated), but
+    those memberships no longer grant read access to group-shared or group-restricted items."""
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "sample-shared-with-deactivated-group"}
+    )
+    assert response.status_code == 201
+    sample_refcode = response.json["sample_list_entry"]["refcode"]
+    response = client.patch(
+        f"/items/{sample_refcode}/permissions",
+        json={"groups": [{"immutable_id": str(group_id)}]},
+    )
+    assert response.status_code == 200
+
+    response = client.post(
+        "/new-sample/",
+        json={
+            "type": "equipment",
+            "item_id": "equipment-of-deactivated-group",
+            "groups": [{"immutable_id": str(group_id)}],
+        },
+    )
+    assert response.status_code == 201
+    equipment_refcode = response.json["sample_list_entry"]["refcode"]
+
+    database.users.update_one(
+        {"_id": deactivated_user_id}, {"$set": {"groups": [{"immutable_id": group_id}]}}
+    )
+    try:
+        for refcode in (sample_refcode, equipment_refcode):
+            # Active group members can still read the items
+            assert another_client.get(f"/items/{refcode}").status_code == 200
+            # but the deactivated group member cannot
+            assert deactivated_client.get(f"/items/{refcode}").status_code == 404
+
+        # Reactivating the account restores access via the retained membership
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "active"}}
+        )
+        for refcode in (sample_refcode, equipment_refcode):
+            assert deactivated_client.get(f"/items/{refcode}").status_code == 200
+    finally:
+        database.users.update_one(
+            {"_id": deactivated_user_id},
+            {"$set": {"account_status": "deactivated"}, "$unset": {"groups": ""}},
+        )
+
+
+def test_deactivated_manager_loses_managed_access(
+    another_client, deactivated_client, database, deactivated_user_id, another_user_id
+):
+    """Deactivated accounts keep their management relationships (so they can be reactivated),
+    but no longer get read access to the items of the users they manage."""
+    response = another_client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "sample-of-managed-user"}
+    )
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    database.users.update_one(
+        {"_id": another_user_id}, {"$addToSet": {"managers": deactivated_user_id}}
+    )
+    try:
+        assert deactivated_client.get(f"/items/{refcode}").status_code == 404
+
+        # Reactivating the account restores access via the retained relationship
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "active"}}
+        )
+        assert deactivated_client.get(f"/items/{refcode}").status_code == 200
+    finally:
+        database.users.update_one(
+            {"_id": deactivated_user_id}, {"$set": {"account_status": "deactivated"}}
+        )
+        database.users.update_one(
+            {"_id": another_user_id}, {"$pull": {"managers": deactivated_user_id}}
+        )
 
 
 def test_group_restricted_inventory(client, another_client, unverified_client, group_id):
@@ -1069,3 +1154,412 @@ def test_copy_from_collection_shared_item_is_allowed(client, another_client, gro
     assert response.status_code == 201, response.json
     assert response.json["status"] == "success"
     assert response.json["sample_list_entry"]["description"] == source_description
+
+
+def _item_creator_ids(database, refcode):
+    return database.items.find_one({"refcode": refcode}, {"creator_ids": 1})["creator_ids"]
+
+
+def test_empty_creators_cannot_orphan_item(
+    client, another_client, unverified_client, user_id, another_user_id, database
+):
+    """A collaborator sending an empty (or ID-less) creators list must not remove the
+    original owner, nor themselves, and so must not make the item public."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "orphan-me"})
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = client.patch(
+        f"/items/{refcode}/permissions",
+        json={"creators": [{"immutable_id": str(another_user_id)}]},
+    )
+    assert response.status_code == 200
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+    for creators in ([], [{}], [{"immutable_id": None}]):
+        response = another_client.patch(
+            f"/items/{refcode}/permissions", json={"creators": creators}
+        )
+        assert response.status_code == 200, (creators, response.json)
+
+        creator_ids = _item_creator_ids(database, refcode)
+        assert creator_ids[0] == user_id, creators
+        assert another_user_id in creator_ids, creators
+
+        # The item has not become public
+        assert unverified_client.get(f"/items/{refcode}").status_code == 404, creators
+        assert client.get(f"/items/{refcode}").status_code == 200
+        assert another_client.get(f"/items/{refcode}").status_code == 200
+
+    # The owner sending an empty list keeps themselves as the only creator
+    response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
+    assert response.status_code == 200
+    assert _item_creator_ids(database, refcode) == [user_id]
+    assert another_client.get(f"/items/{refcode}").status_code == 404
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+
+def test_empty_creators_cannot_orphan_collection(
+    client, another_client, unverified_client, user_id, another_user_id, database
+):
+    """A collaborator sending an empty creators list for a collection must not remove the
+    original owner, nor expose the collection and its private items to other users."""
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "private-in-collection"}
+    )
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    collection_id = "ownership-test"
+    response = client.put(
+        "/collections",
+        json={"data": {"collection_id": collection_id, "title": "Private", "type": "collections"}},
+    )
+    assert response.status_code == 201, response.json
+    response = client.post(f"/collections/{collection_id}", json={"data": {"refcodes": [refcode]}})
+    assert response.status_code == 200, response.json
+
+    response = client.patch(
+        f"/collections/{collection_id}/permissions",
+        json={"creators": [{"immutable_id": str(another_user_id)}]},
+    )
+    assert response.status_code == 200, response.json
+
+    assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
+    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+
+    for creators in ([], [{}]):
+        response = another_client.patch(
+            f"/collections/{collection_id}/permissions", json={"creators": creators}
+        )
+        assert response.status_code == 200, (creators, response.json)
+
+        creator_ids = database.collections.find_one({"collection_id": collection_id})["creator_ids"]
+        assert creator_ids[0] == user_id, creators
+        assert another_user_id in creator_ids, creators
+
+        # Neither the collection nor its member item have become public
+        assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
+        assert unverified_client.get(f"/items/{refcode}").status_code == 404
+        assert client.get(f"/collections/{collection_id}").status_code == 200
+
+
+def test_empty_creators_on_creatorless_inventory_is_unchanged(client, database):
+    """Inventory items are created without creators; an empty creators list must keep
+    them that way rather than assigning the requester as a creator."""
+    response = client.post(
+        "/new-sample/", json={"type": "starting_materials", "item_id": "creatorless-inventory"}
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+    assert _item_creator_ids(database, refcode) == []
+
+    response = client.patch(f"/items/{refcode}/permissions", json={"creators": []})
+    assert response.status_code == 200, response.json
+    assert _item_creator_ids(database, refcode) == []
+
+
+def test_invalidate_access_tokens(client, unauthenticated_client, admin_client, database):
+    """Check that the chosen token is invalidated when an item has several, and that all of
+    them are if none is chosen."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "many-tokens"})
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+    url = f"/items/{refcode}/invalidate-access-token"
+
+    tokens = [client.post(f"/items/{refcode}/issue-access-token").json["token"] for _ in range(4)]
+
+    def statuses():
+        return [
+            unauthenticated_client.get(f"/items/{refcode}?at={token}").status_code
+            for token in tokens
+        ]
+
+    def token_id(token):
+        hashed = sha512(token.encode("utf-8")).hexdigest()
+        return str(database.api_keys.find_one({"token": hashed})["_id"])
+
+    assert statuses() == [200, 200, 200, 200]
+
+    listed = {t["_id"] for t in admin_client.get("/access-tokens").json["tokens"]}
+    assert {token_id(token) for token in tokens} <= listed
+
+    assert client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 403
+    for bad_id in ("not-an-id", None, "", {"$ne": None}):
+        assert admin_client.post(url, json={"token_id": bad_id}).status_code == 400
+    assert statuses() == [200, 200, 200, 200]
+
+    assert admin_client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 200
+    assert statuses() == [200, 200, 401, 200]
+    assert admin_client.post(url, json={"token_id": token_id(tokens[2])}).status_code == 404
+    assert statuses() == [200, 200, 401, 200]
+
+    assert admin_client.post(url).status_code == 200
+    assert statuses() == [401, 401, 401, 401]
+
+
+def test_access_token_does_not_allow_writes(
+    client,
+    deactivated_client,
+    unverified_client,
+    unauthenticated_client,
+    another_client,
+    database,
+    deactivated_user_id,
+    unverified_user_id,
+):
+    """A valid item access token allows the item to be read, but must not let accounts that
+    are not active make changes, even if they are creators of the item."""
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": "token-writes"})
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+    database.items.update_one(
+        {"refcode": refcode},
+        {"$push": {"creator_ids": {"$each": [deactivated_user_id, unverified_user_id]}}},
+    )
+    token = client.post(f"/items/{refcode}/issue-access-token").json["token"]
+    version_id = str(database.item_versions.find_one({"refcode": refcode})["_id"])
+
+    def snapshot():
+        return (
+            database.items.find_one({"refcode": refcode}),
+            list(database.item_versions.find({"refcode": refcode})),
+            list(database.api_keys.find({"refcode": refcode})),
+        )
+
+    before = snapshot()
+    for test_client in (deactivated_client, unverified_client, unauthenticated_client):
+        assert test_client.get(f"/items/{refcode}?at={token}").status_code == 200
+
+        for method, route, payload in (
+            ("PATCH", "permissions", {"creators": []}),
+            ("PUT", "permissions", {"creators": []}),
+            ("POST", "issue-access-token", None),
+            ("POST", "save-version/", None),
+            ("POST", "restore-version/", {"version_id": version_id}),
+            ("DELETE", f"versions/{version_id}/", None),
+        ):
+            url = f"/items/{refcode}/{route}?at={token}"
+            response = test_client.open(url, method=method, json=payload)
+            assert response.status_code == 401, (method, route, response.json)
+
+    assert snapshot() == before
+
+    # Active users can still write as normal when a token is also present
+    response = client.post(f"/items/{refcode}/save-version/?at={token}")
+    assert response.status_code == 200, response.json
+    # ...but only if they could without it
+    response = another_client.post(f"/items/{refcode}/save-version/?at={token}")
+    assert response.status_code == 404, response.json
+
+
+@pytest.mark.parametrize("creator", ["0" * 24, "f" * 24, "deleted"])
+def test_unknown_creators_rejected_on_creation(client, database, creator):
+    """Creators given when creating an item or collection must be existing users, as they
+    must be when updating permissions."""
+    from bson import ObjectId
+
+    if creator == "deleted":
+        creator_id = ObjectId()
+        database.users.insert_one(
+            {"_id": creator_id, "display_name": "Deleted User", "account_status": "deleted"}
+        )
+        creator = str(creator_id)
+
+    name = f"unknown-creator-{creator}"
+    for item_type in ("samples", "equipment"):
+        response = client.post(
+            "/new-sample/",
+            json={"type": item_type, "item_id": name, "creators": [{"immutable_id": creator}]},
+        )
+        assert response.status_code == 400, response.json
+        assert "creator IDs not found" in response.json["message"]
+    assert database.items.find_one({"item_id": name}) is None
+
+    for key in ("immutable_id", "_id"):
+        response = client.put(
+            "/collections",
+            json={"data": {"collection_id": name, "additional_creators": [{key: creator}]}},
+        )
+        assert response.status_code == 400, response.json
+        assert "creator IDs not found" in response.json["message"]
+    assert database.collections.find_one({"collection_id": name}) is None
+
+
+def test_existing_users_accepted_as_creators_on_creation(
+    client, another_client, database, user_id, another_user_id
+):
+    creators = [{"immutable_id": str(another_user_id)}]
+    response = client.post(
+        "/new-sample/", json={"type": "samples", "item_id": "two-creators", "creators": creators}
+    )
+    assert response.status_code == 201, response.json
+    assert database.items.find_one({"item_id": "two-creators"})["creator_ids"] == [
+        user_id,
+        another_user_id,
+    ]
+    assert another_client.get("/get-item-data/two-creators").status_code == 200
+
+    response = client.put(
+        "/collections",
+        json={"data": {"collection_id": "two-creators", "additional_creators": creators}},
+    )
+    assert response.status_code == 201, response.json
+    assert another_client.get("/collections/two-creators").status_code == 200
+
+
+@pytest.mark.parametrize("item_type", ["starting_materials", "equipment"])
+@pytest.mark.parametrize("method", ["PATCH", "PUT"])
+def test_inventory_creators_only_changed_by_creators_and_admins(
+    client,
+    another_client,
+    admin_client,
+    database,
+    user_id,
+    another_user_id,
+    group_id,
+    item_type,
+    method,
+):
+    """Inventory can be edited by users who are not creators, but they must not be able to
+    change its creators, and so gain the right to delete it or bypass its groups."""
+    creatorless, maintained = (f"{name}-{item_type}-{method}" for name in ("none", "maintained"))
+    refcodes = {}
+    for item_id, creators in (
+        (creatorless, []),
+        (maintained, [{"immutable_id": str(user_id)}]),
+    ):
+        response = client.post(
+            "/new-sample/", json={"type": item_type, "item_id": item_id, "creators": creators}
+        )
+        assert response.status_code == 201, response.json
+        refcodes[item_id] = response.json["sample_list_entry"]["refcode"]
+
+    def update(test_client, item_id, **payload):
+        return test_client.open(
+            f"/items/{refcodes[item_id]}/permissions", method=method, json=payload
+        )
+
+    self_add = [{"immutable_id": str(another_user_id)}]
+    for item_id, creator_ids in ((creatorless, []), (maintained, [user_id])):
+        response = update(another_client, item_id, creators=self_add)
+        assert response.status_code == 403, response.json
+        # The groups must not be changed by a request that is refused
+        response = update(
+            another_client, item_id, creators=self_add, groups=[{"immutable_id": str(group_id)}]
+        )
+        assert response.status_code == 403, response.json
+        item = database.items.find_one({"item_id": item_id})
+        assert item["creator_ids"] == creator_ids
+        assert not item.get("group_ids")
+
+        response = another_client.post("/delete-sample/", json={"item_id": item_id})
+        assert response.status_code == 404
+
+    # Sending the existing creators back is not a change, and does not add the requester
+    response = update(another_client, maintained, creators=[{"immutable_id": str(user_id)}])
+    assert response.status_code == 200, response.json
+    assert database.items.find_one({"item_id": maintained})["creator_ids"] == [user_id]
+
+    # Existing creators can add others, as can admins if there are no creators yet
+    response = update(client, maintained, creators=[{"immutable_id": str(user_id)}, *self_add])
+    assert response.status_code == 200, response.json
+    assert set(database.items.find_one({"item_id": maintained})["creator_ids"]) == {
+        user_id,
+        another_user_id,
+    }
+    response = update(admin_client, creatorless, creators=self_add)
+    assert response.status_code == 200, response.json
+    assert another_user_id in database.items.find_one({"item_id": creatorless})["creator_ids"]
+
+
+def test_inventory_groups_updated_alongside_unchanged_creators(client, database, group_id):
+    """Users who are not creators can still change the groups of an inventory item when
+    sending its creators back unchanged."""
+    response = client.post(
+        "/new-sample/", json={"type": "equipment", "item_id": "groups-and-creators"}
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    response = client.patch(
+        f"/items/{refcode}/permissions",
+        json={"creators": [], "groups": [{"immutable_id": str(group_id)}]},
+    )
+    assert response.status_code == 200, response.json
+    item = database.items.find_one({"refcode": refcode})
+    assert item["creator_ids"] == []
+    assert [str(g) for g in item["group_ids"]] == [str(group_id)]
+
+
+@pytest.mark.parametrize("saved_by_removed_user", [True, False])
+@pytest.mark.parametrize("route", ["save-item", "restore-version", "save-collection"])
+def test_saving_does_not_undo_concurrent_sharing_changes(
+    client,
+    another_client,
+    database,
+    user_id,
+    another_user_id,
+    group_id,
+    monkeypatch,
+    route,
+    saved_by_removed_user,
+):
+    """If a collaborator is removed whilst a save is in progress, then the save must not restore
+    their access, whoever made it."""
+    from pydatalab.routes.v0_1 import collections as collection_routes
+    from pydatalab.routes.v0_1 import items as item_routes
+
+    name = f"concurrent-{route}-{str(saved_by_removed_user).lower()}"
+    shared = {"creator_ids": [user_id, another_user_id], "group_ids": [group_id]}
+
+    if route == "save-collection":
+        response = client.put("/collections", json={"data": {"collection_id": name}})
+        assert response.status_code == 201
+        documents, query = database.collections, {"collection_id": name}
+        # Called between loading the collection and writing it back
+        module, function = collection_routes, "Collection"
+    else:
+        response = client.post("/new-sample/", json={"type": "samples", "item_id": name})
+        assert response.status_code == 201
+        documents, query = database.items, {"item_id": name}
+        module = item_routes
+        function = "entry_reference_lookup" if route == "save-item" else "apply_protected_fields"
+
+    documents.update_one(query, {"$set": shared})
+
+    saving_client = another_client if saved_by_removed_user else client
+    if route == "save-item":
+        method, url = saving_client.post, "/save-item/"
+        payload = {"item_id": name, "data": {"description": "edited"}}
+    elif route == "restore-version":
+        refcode = documents.find_one(query)["refcode"]
+        assert client.post(f"/items/{refcode}/save-version/").status_code == 200
+        version = database.item_versions.find_one({"refcode": refcode}, sort=[("version", -1)])
+        method, url = saving_client.post, f"/items/{refcode}/restore-version/"
+        payload = {"version_id": str(version["_id"])}
+    else:
+        method, url = saving_client.patch, f"/collections/{name}"
+        payload = {"data": {"title": "edited"}}
+
+    original = getattr(module, function)
+
+    def remove_collaborator_then_continue(*args, **kwargs):
+        documents.update_one(query, {"$set": {"creator_ids": [user_id], "group_ids": []}})
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(module, function, remove_collaborator_then_continue)
+        response = method(url, json=payload)
+
+    if saved_by_removed_user:
+        assert response.status_code in (400, 404)
+    else:
+        assert response.status_code == 200, response.json
+
+    stored = documents.find_one(query)
+    assert stored["creator_ids"] == [user_id]
+    assert stored["group_ids"] == []
+    assert (stored.get("description") or stored.get("title")) != "edited" or (
+        not saved_by_removed_user
+    )

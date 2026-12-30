@@ -667,7 +667,6 @@ export default {
           katexOptions: {
             throwOnError: false,
             strict: false,
-            trust: true,
             macros: {
               "\\R": "\\mathbb{R}",
               "\\N": "\\mathbb{N}",

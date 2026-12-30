@@ -33,16 +33,33 @@ The block system exposes several API endpoints:
 - `/update-block/`: Update an existing block's state
 - `/delete-block/`: Remove a block from an item
 
+When calling `/update-block/`, the parent item should be identified at the top level
+of the request body, by `refcode` (preferred) or `item_id`, alongside `block_data`.
+An item's `item_id` can change, so the copy of it stored inside a block payload
+(`block_data["item_id"]`) may be stale; it is only used when neither top-level
+identifier is given, for backwards-compatibility.
+The server overwrites `self.data["item_id"]` with the item's current ID before the
+block is processed, so block code may rely on it during a request, but it should not
+be stored elsewhere as a long-lived reference to the item.
+
+Anyone who can read an item (including via a group, a collection, or because the item
+has no creators) can call `/update-block/` on its blocks, e.g., so that blocks can be
+rendered for viewers, or so that they can try out different settings.
+The result is only saved to the database if the user also has write access to the item
+(i.e., they are one of its creators, or, for inventory items, a member of one of its groups
+or any user if it has no groups); otherwise the processed block is returned but not stored.
+
 ## Creating a new block
 
 To create a new block type:
 
 1. Create a class that inherits from `DataBlock`
-2. Define the accepted file extensions and block metadata (descriptions will be used to populate the UI documentation automatically)-
-3. Implement data processing and visualization methods, with e.g., JSON-serialized Bokeh plots stored in the `self.data["bokeh_plot_data"]` attribute
-4. Any data to be stored in the database can be defined in the `self.data` attribute
-5. Register any event handlers using the `@event` decorator
-5. Add the block type to the `BLOCK_TYPES` registry
+2. Define the accepted file extensions and block metadata (descriptions will be used to populate the UI documentation automatically)
+3. Read the block's files with [`self.get_block_file(file_id)`][pydatalab.blocks.base.DataBlock.get_block_file], which returns the stored file information (including its `location` on disk), rather than looking files up in the database directly (see [below](#reading-files))
+4. Implement data processing and visualization methods, with e.g., JSON-serialized Bokeh plots stored in the `self.data["bokeh_plot_data"]` attribute
+5. Any data to be stored in the database can be defined in the `self.data` attribute
+6. Register any event handlers using the `@event` decorator
+7. Add the block type to the `BLOCK_TYPES` registry
 
 By default, a generic UI component will be used in the *datalab* interface that
 will make use of titles, descriptions, accepted file extensions to render a
@@ -52,6 +69,26 @@ will be called in turn, which will either load from scratch, or load cached data
 for that block.
 If a JSON-serialized Bokeh plot is found in the block's data, this will be
 rendered in the UI.
+
+### Reading files
+
+A block only ever works with files attached to its own item.
+[`get_block_file`][pydatalab.blocks.base.DataBlock.get_block_file] enforces this, and also
+syncs remote ("live") files before returning them:
+
+```python
+file_info = self.get_block_file(self.data["file_id"])
+df = pd.read_csv(file_info["location"])
+```
+
+For blocks that use several files, call it once per file ID, deciding for your block
+whether a missing file should skip that file or fail the whole block.
+
+Block code runs as whichever user is viewing the item, and anything it saves (plots,
+cached or merged data) can be seen by everyone who can view the item.
+Reading files any other way, e.g., with the deprecated
+`pydatalab.file_utils.get_file_info_by_id` or a direct database query, could let a block
+copy a file from another item that the viewer happens to have access to.
 
 ## Event system
 
@@ -79,6 +116,21 @@ Currently, the event system allows:
   The base data block (`DataBlockBase.vue`) will listen for such events registered as `'block-event'` and pass them to the appropriate server-side block.
   An example callback generator for an event consisting of a single parameter
   update can be found at [`generate_js_callback_single_float_parameter`][pydatalab.blocks.base.generate_js_callback_single_float_parameter].
+
+!!! warning "Never interpolate user-controlled values into generated JavaScript"
+    Bokeh `CustomJS` code runs in the authenticated session of whoever views the block,
+    so any value derived from block data, file contents or the request (including the
+    `block_id`) must not be pasted into the `code` string with f-strings or `str.replace`.
+    Pass data to the callback via `CustomJS(args=...)` instead, or, where a value must be
+    embedded in the code, encode it with
+    [`js_string_literal`][pydatalab.blocks.base.js_string_literal].
+    Similarly, Bokeh `Div` (and other widgets that render their `text` as HTML) must not be
+    given user-controlled text without HTML-escaping it first.
+
+    Block IDs must match `pydatalab.models.utils.BLOCK_ID_REGEX` (`^[A-Za-z0-9_-]{1,64}$`),
+    and new blocks must use an ID in the format generated by datalab itself
+    (`NEW_BLOCK_ID_REGEX`): 15 lowercase letters and numbers, starting with a letter.
+    Requests that supply any other block ID are rejected with a 400 error.
 
 ## Asynchronous processing (EXPERIMENTAL)
 

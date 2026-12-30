@@ -13,7 +13,6 @@ from pydatalab.apps.eis.utils import (
 )
 from pydatalab.blocks.base import DataBlock
 from pydatalab.bokeh_plots import DATALAB_BOKEH_THEME, selectable_axes_plot
-from pydatalab.file_utils import get_file_info_by_id
 from pydatalab.logger import LOGGER
 
 
@@ -39,7 +38,7 @@ This block can plot electrochemical impedance spectroscopy (EIS) data from:
             LOGGER.warning("No file set in the DataBlock")
             return
 
-        file_info = get_file_info_by_id(self.data["file_id"], update_if_live=True)
+        file_info = self.get_block_file(self.data["file_id"], update_if_live=True)
         ext = os.path.splitext(file_info["location"].split("/")[-1])[-1].lower()
         if ext not in self.accepted_file_extensions:
             LOGGER.warning(

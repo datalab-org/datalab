@@ -10,7 +10,6 @@ from pydatalab.apps.cv.utils import _split_by_cycle, parse_chi_cv_txt, parse_cv_
 CONTINUOUS_COLORMAP_THRESHOLD = 8
 from pydatalab.blocks.base import DataBlock
 from pydatalab.bokeh_plots import DATALAB_BOKEH_THEME, selectable_axes_plot
-from pydatalab.file_utils import get_file_info_by_id
 from pydatalab.logger import LOGGER
 
 
@@ -59,7 +58,7 @@ class CVBlock(DataBlock):
         if "file_id" not in self.data:
             return
 
-        file_info = get_file_info_by_id(self.data["file_id"], update_if_live=True)
+        file_info = self.get_block_file(self.data["file_id"], update_if_live=True)
         ext = os.path.splitext(file_info["location"].split("/")[-1])[-1].lower()
         if ext not in self.accepted_file_extensions:
             LOGGER.warning(

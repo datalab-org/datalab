@@ -1,4 +1,5 @@
 import datetime
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -7,6 +8,7 @@ from bson import ObjectId
 from flask import session
 
 from pydatalab.routes.v0_1.auth import (
+    EMAIL_MAX_LENGTH,
     REMEMBER_ME_SESSION_KEY,
     _check_email_domain,
     _generate_and_store_token,
@@ -165,6 +167,47 @@ def test_magic_links_expected_failures(unauthenticated_client, app):
         assert len(outbox) == 0
 
 
+@pytest.mark.parametrize(
+    "email",
+    [
+        "test@datalab-org",
+        "test@@datalab-org.io",
+        "test@datalab-org..io",
+        "test@datalab-org.io.",
+        "test @datalab-org.io",
+        "test@datalab-org.io\n",
+        "a" * EMAIL_MAX_LENGTH + "@datalab-org.io",
+        ["test@datalab-org.io"],
+        # Took several seconds to reject with the previous pattern, due to backtracking
+        "!@" * 1500 + " ",
+    ],
+    ids=[
+        "no-tld",
+        "double-at",
+        "double-dot",
+        "trailing-dot",
+        "space",
+        "newline",
+        "too-long",
+        "not-a-string",
+        "backtracking",
+    ],
+)
+def test_magic_link_rejects_invalid_emails(unauthenticated_client, app, email):
+    with app.extensions["mail"].record_messages() as outbox:
+        start = time.perf_counter()
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": email, "referrer": "datalab.example.org"},
+        )
+        elapsed = time.perf_counter() - start
+
+    assert response.status_code == 400
+    assert response.json["message"] == "Invalid email provided."
+    assert len(outbox) == 0
+    assert elapsed < 1
+
+
 def test_magic_link_auth_can_be_disabled(unauthenticated_client, app, database, monkeypatch):
     from pydatalab import config
 
@@ -271,6 +314,50 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
         assert sess["_user_id"] == str(other_user_id)
 
     database.users.delete_one({"_id": other_user_id})
+
+
+@pytest.mark.parametrize("destination", ["image", "iframe", "empty", "script"])
+def test_magic_link_must_be_opened_as_page(session_client, app, user_id, destination):
+    """Links that are loaded by another page must not change who is logged in."""
+    with app.app_context():
+        token = _generate_and_store_token("another-identity@datalab-org.io", intent="register")
+
+    response = session_client.get(
+        f"/login/email?token={token}", headers={"Sec-Fetch-Dest": destination}
+    )
+    assert response.status_code == 403
+    with session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user_id)
+
+
+def test_magic_link_opened_as_page(unauthenticated_session_client, app, database, user_id):
+    email = "opened-as-page@datalab-org.io"
+    database.users.update_one(
+        {"_id": user_id},
+        {
+            "$push": {
+                "identities": {
+                    "identity_type": "email",
+                    "identifier": email,
+                    "name": email,
+                    "verified": True,
+                }
+            }
+        },
+    )
+    with app.app_context():
+        token = _generate_and_store_token(email, intent="login")
+    try:
+        response = unauthenticated_session_client.get(
+            f"/login/email?token={token}", headers={"Sec-Fetch-Dest": "document"}
+        )
+        assert response.status_code == 307
+        with unauthenticated_session_client.session_transaction() as sess:
+            assert sess["_user_id"] == str(user_id)
+    finally:
+        database.users.update_one(
+            {"_id": user_id}, {"$pull": {"identities": {"identifier": email}}}
+        )
 
 
 # ──────────────────────────────────────────────
@@ -861,6 +948,150 @@ def test_github_login_only(database, app, monkeypatch):
     assert database.users.find_one({"identities.identifier": "54321"}) is None
 
 
+def _fake_github_blueprint(github_id: int, is_org_member: bool, org: str = "123"):
+    """Mock the GitHub blueprint for a user that either is or isn't a member of every org."""
+    user_resp = MagicMock(ok=True)
+    user_resp.json.return_value = {"id": github_id, "login": "octocat", "name": "The Octocat"}
+
+    def _get(url):
+        if url == "/user":
+            return user_resp
+        assert url == f"/orgs/{org}/members/octocat"
+        return MagicMock(ok=is_org_member)
+
+    fake_blueprint = MagicMock()
+    fake_blueprint.session.get.side_effect = _get
+    return fake_blueprint
+
+
+@pytest.mark.parametrize("auto_activate", [True, False])
+@pytest.mark.parametrize(
+    "org_allow_list,is_org_member,expected_status",
+    [
+        (["123"], False, None),
+        (["123"], True, "active"),
+        ([], False, None),
+        (None, False, "unverified"),
+    ],
+)
+def test_github_org_allow_list_registration(
+    database, app, monkeypatch, auto_activate, org_allow_list, is_org_member, expected_status
+):
+    """`AUTO_ACTIVATE_ACCOUNTS` activates accounts that are allowed to register, but must
+    not allow registration of accounts that are excluded by `GITHUB_ORG_ALLOW_LIST`."""
+    from pydatalab import config
+    from pydatalab.errors import UserRegistrationForbidden
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", org_allow_list)
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", auto_activate)
+
+    database.users.delete_many({"identities.identifier": "67890"})
+    fake_blueprint = _fake_github_blueprint(67890, is_org_member)
+
+    with app.test_request_context():
+        if expected_status is None:
+            with pytest.raises(UserRegistrationForbidden):
+                github_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+        else:
+            github_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+
+    user = database.users.find_one({"identities.identifier": "67890"})
+    if expected_status is None:
+        assert user is None
+    else:
+        assert user["account_status"] == ("active" if auto_activate else expected_status)
+
+
+def test_github_org_allow_list_by_name(database, app, monkeypatch):
+    """Organizations can be given by name as well as by ID."""
+    from pydatalab import config
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", ["datalab-org"])
+
+    with app.test_request_context():
+        github_logged_in(
+            _fake_github_blueprint(67891, is_org_member=True, org="datalab-org"),
+            token={"access_token": "fake-token"},
+        )
+
+    user = database.users.find_one({"identities.identifier": "67891"})
+    assert user["account_status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "user_info,allowed",
+    [
+        ({"email": "a@example.org", "verified_email": True}, True),
+        ({"email": "a@example.org", "verified_email": False}, False),
+        ({"email": "a@example.org"}, False),
+        ({"email": "a@other.org", "verified_email": True}, False),
+    ],
+)
+def test_google_domain_allow_list_requires_verified_email(
+    database, app, monkeypatch, user_info, allowed
+):
+    """Only emails that Google has verified can satisfy `EMAIL_DOMAIN_ALLOW_LIST`."""
+    from pydatalab import config
+    from pydatalab.errors import UserRegistrationForbidden
+    from pydatalab.routes.v0_1.auth import google_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "EMAIL_DOMAIN_ALLOW_LIST", ["example.org"])
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", True)
+
+    identifier = "google-verified-email"
+    database.users.delete_many({"identities.identifier": identifier})
+    fake_resp = MagicMock(ok=True)
+    fake_resp.json.return_value = {"id": identifier, **user_info}
+    fake_blueprint = MagicMock()
+    fake_blueprint.session.get.return_value = fake_resp
+
+    with app.test_request_context():
+        if allowed:
+            google_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+        else:
+            with pytest.raises(UserRegistrationForbidden):
+                google_logged_in(fake_blueprint, token={"access_token": "fake-token"})
+
+    user = database.users.find_one({"identities.identifier": identifier})
+    assert (user is not None) is allowed
+
+
+def test_github_org_allow_list_only_applies_to_registration(database, app, monkeypatch):
+    """Existing users can log in via GitHub even if they are not in an allowed org."""
+    from flask_login import current_user
+
+    from pydatalab import config
+    from pydatalab.routes.v0_1.auth import github_logged_in
+
+    monkeypatch.setattr(config.CONFIG, "GITHUB_ORG_ALLOW_LIST", ["123"])
+    monkeypatch.setattr(config.CONFIG, "AUTO_ACTIVATE_ACCOUNTS", True)
+
+    database.users.insert_one(
+        {
+            "display_name": "Existing GitHub User",
+            "account_status": "active",
+            "identities": [
+                {
+                    "identifier": "98765",
+                    "identity_type": "github",
+                    "name": "octocat",
+                    "verified": True,
+                }
+            ],
+        }
+    )
+
+    with app.test_request_context():
+        github_logged_in(
+            _fake_github_blueprint(98765, is_org_member=False),
+            token={"access_token": "fake-token"},
+        )
+        assert current_user.is_authenticated
+        assert current_user.display_name == "Existing GitHub User"
+
+
 def test_google_domain_allow_list_only_applies_to_registration(database, app, monkeypatch):
     """Existing users can log in via Google even if their domain is not on the allow list,
     but new users with such domains cannot register."""
@@ -1253,3 +1484,83 @@ def test_unrequested_link_notice(monkeypatch):
         ),
     )
     assert "admin@datalab-org.io" in _unrequested_link_notice()
+
+
+@pytest.mark.parametrize(
+    "referrer",
+    [
+        "https://attacker.example/collect",
+        "https://datalab.example.org.attacker.example",
+        "//attacker.example",
+        "datalab.example.org",
+        "https://datalab.example.org",
+    ],
+)
+def test_magic_link_ignores_client_referrer(
+    unauthenticated_client, app, database, monkeypatch, referrer
+):
+    """The emailed magic link must always point at `APP_URL`, whatever referrer the
+    client sends, otherwise anyone who knows a user's email address could have their
+    login token sent to a host they control."""
+    from pydatalab import config
+
+    monkeypatch.setattr(config.CONFIG, "APP_URL", "https://datalab.example.org/")
+    database.magic_links.delete_many({})
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "referrer-test@datalab-org.io", "referrer": referrer},
+        )
+        assert response.status_code == 200
+        assert len(outbox) == 1
+
+    token = database.magic_links.find_one()["jwt"]
+    body = outbox[0].body
+    assert f"https://datalab.example.org?token={token}" in body
+    assert "attacker" not in body
+    assert body.count(token) == 1
+
+
+def test_magic_link_foreign_referrer_is_logged(unauthenticated_client, app, monkeypatch):
+    from pydatalab.routes.v0_1 import auth
+
+    warning = MagicMock()
+    monkeypatch.setattr(auth.LOGGER, "warning", warning)
+
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "logged@datalab-org.io", "referrer": "https://attacker.example"},
+        )
+        assert response.status_code == 200
+    assert warning.call_count == 1
+    assert "https://attacker.example" in warning.call_args.args
+
+    warning.reset_mock()
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "logged@datalab-org.io", "referrer": "https://datalab.example.org"},
+        )
+        assert response.status_code == 200
+    assert warning.call_count == 0
+
+
+def test_magic_link_requires_app_url(unauthenticated_client, app, database, monkeypatch):
+    """Without `APP_URL` there is no trusted address to build the link from, so no
+    magic links should be generated or sent."""
+    from pydatalab import config
+
+    monkeypatch.setattr(config.CONFIG, "APP_URL", None)
+    database.magic_links.delete_many({})
+
+    with app.extensions["mail"].record_messages() as outbox:
+        response = unauthenticated_client.post(
+            "/login/magic-link",
+            json={"email": "no-app-url@datalab-org.io", "referrer": "https://attacker.example"},
+        )
+        assert response.status_code == 403
+        assert "APP_URL" in response.json["message"]
+        assert len(outbox) == 0
+    assert database.magic_links.count_documents({}) == 0

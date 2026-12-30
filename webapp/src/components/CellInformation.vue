@@ -109,6 +109,34 @@
             />
           </div>
         </div>
+        <div class="form-row py-4">
+          <div class="form-group col-lg-4 col-md-4 pr-3">
+            <label for="cell-theoretical-capacity">Theoretical capacity</label>
+            <QuantityInput
+              v-if="theoreticalCapacityQuantity"
+              id="cell-theoretical-capacity"
+              v-model="TheoreticalCapacity"
+              title="Theoretical capacity"
+              :quantity="theoreticalCapacityQuantity"
+            />
+            <small v-if="theoreticalCellCapacity !== null" class="form-text text-muted">
+              Theoretical cell capacity: {{ Number(theoreticalCellCapacity.toPrecision(5)) }} mAh
+            </small>
+          </div>
+          <div class="form-group col-lg-4 col-md-4">
+            <label for="cell-nominal-capacity">Nominal capacity</label>
+            <QuantityInput
+              v-if="nominalCapacityQuantity"
+              id="cell-nominal-capacity"
+              v-model="NominalCapacity"
+              title="Nominal capacity"
+              :quantity="nominalCapacityQuantity"
+            />
+            <small v-if="nominalExceedsTheoretical" class="form-text text-warning">
+              Higher than the theoretical cell capacity: check the capacities and active mass.
+            </small>
+          </div>
+        </div>
         <div class="row">
           <div class="col">
             <label id="cell-description-label">Description</label>
@@ -132,6 +160,8 @@
 
 <script>
 import { createComputedSetterForItemField } from "@/field_utils.js";
+import { resolveQuantity } from "@/quantity_utils.js";
+import QuantityInput from "@/components/QuantityInput.vue";
 import ChemFormulaInput from "@/components/ChemFormulaInput";
 import TiptapInline from "@/components/TiptapInline";
 import CellPreparationInformation from "@/components/CellPreparationInformation";
@@ -149,6 +179,7 @@ import { getLocations } from "@/server_fetch_utils.js";
 
 export default {
   components: {
+    QuantityInput,
     ChemFormulaInput,
     TiptapInline,
     CellPreparationInformation,
@@ -197,6 +228,8 @@ export default {
     Collections: createComputedSetterForItemField("collections"),
     Tags: createComputedSetterForItemField("tags"),
     Status: createComputedSetterForItemField("status"),
+    TheoreticalCapacity: createComputedSetterForItemField("theoretical_capacity"),
+    NominalCapacity: createComputedSetterForItemField("nominal_capacity"),
     Location: createComputedSetterForItemField("location"),
     enableTags() {
       return this.$store.state.serverInfo?.features?.tags ?? false;
@@ -207,9 +240,42 @@ export default {
     possibleItemStatuses() {
       return this.schema?.attributes?.schema?.["$defs"]?.CellStatus?.enum;
     },
+    theoreticalCapacityQuantity() {
+      return this.quantityFor("theoretical_capacity");
+    },
+    nominalCapacityQuantity() {
+      return this.quantityFor("nominal_capacity");
+    },
+    // The upper limit on the cell's capacity (in mAh) set by its active mass. For display
+    // only: this is never saved, nor used in place of the nominal capacity.
+    theoreticalCellCapacity() {
+      const inputs = [this.TheoreticalCapacity, this.CharacteristicMass];
+      // Check for missing values explicitly, as `Number(null)` and `Number("")` are both 0
+      if (inputs.some((v) => v === null || v === undefined || v === "" || isNaN(v))) {
+        return null;
+      }
+      // mAh/g * mg / 1000 = mAh
+      return (Number(inputs[0]) * Number(inputs[1])) / 1000;
+    },
+    nominalExceedsTheoretical() {
+      const nominal = this.NominalCapacity;
+      const theoretical = this.theoreticalCellCapacity;
+      if (nominal === null || nominal === undefined || theoretical === null) {
+        return false;
+      }
+      // Allow for rounding in the entered values
+      return nominal > theoretical * 1.001;
+    },
   },
   created() {
     getLocations();
+  },
+  methods: {
+    quantityFor(field) {
+      return resolveQuantity(
+        this.schema?.attributes?.schema?.properties?.[field]?.datalab_quantity,
+      );
+    },
   },
 };
 </script>

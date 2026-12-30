@@ -330,7 +330,10 @@ export default {
     //   return this.$store.all_item_data[this.item_id]["characteristic_mass"] || null;
     // },
     bdf_url() {
-      return this.$store.state.all_item_data[this.item_id]["blocks_obj"][this.block_id].bdf_url;
+      const url =
+        this.$store.state.all_item_data[this.item_id]["blocks_obj"][this.block_id].bdf_url;
+      // Only link to files, as set by the server
+      return /^\/files\/[0-9a-f]{24}\/[^/\\]+$/.test(url) ? url : null;
     },
     file_ids: createComputedSetterForBlockField("file_ids"),
     prev_file_ids: createComputedSetterForBlockField("prev_file_ids"),

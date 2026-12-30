@@ -310,19 +310,16 @@ Cypress.Commands.add("createTestPNG", (fname) => {
 });
 
 Cypress.Commands.add("createTestSVG", (fname) => {
-  // Create an SVG with malicious content that should be stripped by DOMPurify
+  // Create an SVG with malicious content that should never run
   const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" data-testid="test-svg">
-  <!-- This script should be stripped by DOMPurify -->
   <script type="text/javascript">
     alert('XSS Attack!');
     console.log('This script should not execute');
   </script>
 
-  <!-- Event handlers should also be stripped -->
   <rect x="10" y="10" width="80" height="80" fill="blue" onclick="alert('onclick XSS')" onerror="alert('onerror XSS')" />
 
-  <!-- Valid SVG content that should remain -->
   <circle cx="100" cy="100" r="50" fill="red" data-testid="test-circle" />
   <text x="100" y="180" text-anchor="middle" fill="black">Test SVG</text>
 </svg>`;
@@ -508,9 +505,7 @@ Cypress.Commands.add("addBlockFromTopDropdown", (blockName) => {
   cy.get('[data-testid="add-block-button-top"]').click();
   cy.get('[data-testid="add-block-dropdown"]').contains(blockName).click();
   return cy.wait("@addDataBlock").then((interception) => {
-    // The block element carries the block ID as its DOM id, which may start with
-    // a digit, so match on the attribute rather than with an `#id` selector.
     const blockId = interception.response.body.new_block_obj.block_id;
-    return cy.get(`[id="${blockId}"]`);
+    return cy.get(`#block-${blockId}`);
   });
 });

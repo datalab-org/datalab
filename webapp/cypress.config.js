@@ -27,6 +27,21 @@ function getLoginTokens(projectRoot) {
   return loginTokens;
 }
 
+// Firefox (from 161, on Linux) draws overlay scrollbars that float over the page content and
+// catch clicks along the edges of any scrollable element, even when there is nothing to
+// scroll. Cypress clicks the centre of an element after scrolling it into view, which often
+// leaves it against such an edge (e.g., a modal's submit button, or a table header at the right
+// edge of the page), so the click lands on the scrollbar instead. Classic scrollbars take up
+// their own space, as in Chrome and Electron.
+function useClassicScrollbarsInFirefox(on) {
+  on("before:browser:launch", (browser, launchOptions) => {
+    if (browser.family === "firefox") {
+      launchOptions.preferences["widget.gtk.overlay-scrollbars.enabled"] = false;
+    }
+    return launchOptions;
+  });
+}
+
 module.exports = defineConfig({
   projectId: "4kqx5i",
   e2e: {
@@ -39,6 +54,7 @@ module.exports = defineConfig({
       coverage: process.env.DATALAB_E2E_COVERAGE === "true",
     },
     setupNodeEvents(on, config) {
+      useClassicScrollbarsInFirefox(on);
       require("@cypress/code-coverage/task")(on, config);
       on("task", {
         e2eLoginTokens: () => getLoginTokens(config.projectRoot),
@@ -51,6 +67,7 @@ module.exports = defineConfig({
     // the local dev-server port, 8081.
     port: 8082,
     setupNodeEvents(on) {
+      useClassicScrollbarsInFirefox(on);
       // Lets component tests print to the terminal output, e.g., measured DOM sizes
       on("task", {
         log(message) {

@@ -399,7 +399,12 @@ import { vOnClickOutside } from "@vueuse/components";
 import BulkChangeRoleModal from "@/components/BulkChangeRoleModal.vue";
 import BulkAddToGroupModal from "@/components/BulkAddToGroupModal.vue";
 import BulkChangeManagersModal from "@/components/BulkChangeManagersModal.vue";
-import { itemTypes, SAMPLE_TABLE_TYPES, HIDE_COLLECTIONS } from "@/resources.js";
+import {
+  itemTypes,
+  SAMPLE_TABLE_TYPES,
+  HIDE_COLLECTIONS,
+  DEACTIVATION_EXPLANATION,
+} from "@/resources.js";
 
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -730,7 +735,7 @@ export default {
 
       const confirmed = await DialogService.confirm({
         title: "Deactivate Users",
-        message: `Are you sure you want to deactivate ${userIds.length} user(s)?`,
+        message: `<p>Are you sure you want to deactivate ${userIds.length} user(s)?</p><p class="mb-0">${DEACTIVATION_EXPLANATION}</p>`,
         type: "warning",
       });
 
@@ -1025,7 +1030,7 @@ export default {
 
       try {
         const results = await Promise.allSettled(
-          activeTokens.map((token) => invalidateToken(token.refcode)),
+          activeTokens.map((token) => invalidateToken(token.refcode, token._id)),
         );
 
         const successCount = results.filter((r) => r.status === "fulfilled").length;

@@ -3,6 +3,7 @@ import functools
 import json
 import multiprocessing
 import os
+import shlex
 import subprocess
 import time
 from typing import Any, Union
@@ -225,11 +226,17 @@ def _get_latest_directory_structure(
             A dictionary of the `tree` output.
 
         """
-        command = f"ssh {hostname} 'PATH=$PATH:~/ {' '.join(tree_command)} \"{directory_path}\" --timefmt {tree_timefmt}'"
-        process = subprocess.Popen(  # noqa: S602,S607
-            command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        # ssh always runs the remote command through the remote user's shell, so
+        # quote the path for that shell, but do not invoke a local shell.
+        remote_command = (
+            f"PATH=$PATH:~/ {shlex.join(tree_command)} {shlex.quote(str(directory_path))}"
+            f" --timefmt {shlex.quote(tree_timefmt)}"
         )
-        LOGGER.debug("Calling %s", command)
+        command = ["ssh", "--", hostname, remote_command]
+        process = subprocess.Popen(  # noqa: S603,S607
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        LOGGER.debug("Calling %r", command)
         try:
             stdout, stderr = process.communicate(timeout=20)
         except Exception as exc:
@@ -322,12 +329,13 @@ def _fix_tree_paths(
 
         path, filename = os.path.split(full_path)
 
-        escaped_path = path.replace(" ", r"\ ")
-        relative_path = os.path.relpath(escaped_path, start=root_path)
+        # Compute the relative path before escaping spaces, as the root is not escaped:
+        # escaping first gives e.g. `../my\ root/XRD` for the root `/data/my root`
+        relative_path = os.path.relpath(path, start=root_path)
         if relative_path == ".":
             relative_path = "/"
         else:
-            relative_path = "/" + relative_path + "/"
+            relative_path = "/" + relative_path.replace(" ", r"\ ") + "/"
 
         subtree["relative_path"] = relative_path
         subtree["name"] = filename

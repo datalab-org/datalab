@@ -7,7 +7,7 @@ from typing import Any
 from bson import ObjectId
 from flask import g, request
 from flask_login import current_user
-from werkzeug.exceptions import Forbidden, Unauthorized
+from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
 
 from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
@@ -70,7 +70,7 @@ class ApiKey(Key):
 def active_users_or_get_only(func):
     """Decorator to ensure that only active user accounts can access the route,
     unless it is a GET-route, in which case deactivated accounts can also access it.
-    Now also allows access with valid access tokens.
+    Now also allows read access with valid access tokens.
     """
 
     @wraps(func)
@@ -83,7 +83,8 @@ def active_users_or_get_only(func):
             if len(path_parts) >= 2 and path_parts[0] == "items":
                 refcode = path_parts[1]
 
-        if access_token and refcode:
+        # Access tokens only ever grant read access, so cannot replace an active account for writes
+        if access_token and refcode and request.method in ("OPTIONS", "GET", "HEAD"):
             token_valid = check_access_token(refcode, access_token)
             if token_valid:
                 return func(*args, **kwargs)
@@ -97,7 +98,7 @@ def active_users_or_get_only(func):
         ) or request.method in ("OPTIONS",):
             return func(*args, **kwargs)
 
-        return {"error": "Unauthorized"}, 401
+        raise Unauthorized("Unauthorized")
 
     return wrapped_route
 
@@ -121,7 +122,7 @@ def access_token_or_active_users(func):
             if refcode and check_access_token(refcode, access_token):
                 return func(*args, elevate_permissions=True, **kwargs)
             else:
-                return {"error": "Invalid access token"}, 401
+                raise Unauthorized("Invalid access token")
 
         if (
             current_user.is_authenticated
@@ -132,7 +133,7 @@ def access_token_or_active_users(func):
         ) or request.method in ("OPTIONS",):
             return func(*args, elevate_permissions=False, **kwargs)
 
-        return {"error": "Unauthorized"}, 401
+        raise Unauthorized("Unauthorized")
 
     return wrapped_route
 
@@ -150,9 +151,9 @@ def admin_only(func):
             return func(*args, **kwargs)
 
         if not current_user.is_authenticated:
-            return {"error": "Unauthorized"}, 401
+            raise Unauthorized("Unauthorized")
 
-        return {"error": "Insufficient privileges"}, 403
+        raise Forbidden("Insufficient privileges")
 
     return wrapped_route
 
@@ -268,12 +269,20 @@ def _get_base_permissions(
         ]
     }
     if current_user.is_authenticated and current_user.person is not None:
+        # Group memberships and management relationships only grant access to active accounts;
+        # they are retained (rather than removed) on deactivation so that access is restored
+        # if the account is reactivated
+        is_active = current_user.account_status == AccountStatus.ACTIVE
+
         # find managed users under the given user (can later be expanded to groups)
-        managed_users = list(
-            get_database().users.find(
-                {"managers": {"$in": [current_user.person.immutable_id]}}, projection={"_id": 1}
+        managed_users: list = []
+        if is_active:
+            managed_users = list(
+                get_database().users.find(
+                    {"managers": {"$in": [current_user.person.immutable_id]}},
+                    projection={"_id": 1},
+                )
             )
-        )
         if managed_users:
             managed_users = [u["_id"] for u in managed_users]
             LOGGER.debug(
@@ -288,7 +297,7 @@ def _get_base_permissions(
         ]
 
         user_group_ids = []
-        if current_user.person.groups:
+        if current_user.person.groups and is_active:
             user_group_ids = [group.immutable_id for group in current_user.person.groups]
 
         # If we are not restricting to user-only (i.e., writes, deletes), then also add group-based permissions
@@ -336,6 +345,35 @@ def can_assign_groups(group_ids: list[ObjectId]) -> bool:
 
     user_group_ids = {group.immutable_id for group in current_user.person.groups or []}
     return set(group_ids) <= user_group_ids
+
+
+def check_creators_exist(
+    creator_ids: list[ObjectId], current_creator_ids: list[ObjectId] | None = None
+) -> None:
+    """Check that all of the given creator IDs belong to users in the database.
+
+    Deleted users cannot be newly added as creators, but any that are already present
+    (in `current_creator_ids`) can be kept.
+
+    Raises:
+        BadRequest: If any of the IDs do not match a user.
+
+    """
+    if not creator_ids:
+        return
+
+    found_creator_ids = flask_mongo.db.users.distinct(
+        "_id",
+        {
+            "_id": {"$in": creator_ids},
+            "$or": [
+                {"account_status": {"$ne": AccountStatus.DELETED}},
+                {"_id": {"$in": current_creator_ids or []}},
+            ],
+        },
+    )
+    if set(found_creator_ids) != set(creator_ids):
+        raise BadRequest("One or more creator IDs not found in the database.")
 
 
 def get_default_permissions(

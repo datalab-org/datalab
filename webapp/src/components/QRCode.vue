@@ -106,7 +106,7 @@
         <span class="spinner-border spinner-border-sm me-2" role="status"></span>
         Deleting...
       </span>
-      <span v-else> <i class="fas fa-trash me-1"></i>Delete Token </span>
+      <span v-else> <i class="fas fa-trash me-1"></i>Delete Tokens </span>
     </button>
   </div>
 
@@ -130,6 +130,7 @@ import QRCodeVue3 from "qrcode-vue3";
 import { DialogService } from "@/services/DialogService";
 
 import { FEDERATION_QR_CODE_RESOLVER_URL, QR_CODE_RESOLVER_URL, API_URL } from "@/resources.js";
+import { apiUrl } from "@/utils/api_url.js";
 
 export default {
   name: "QRCode",
@@ -222,7 +223,7 @@ export default {
       }
 
       try {
-        const response = await fetch(`${API_URL}/items/${this.refcode}/access-token-info`, {
+        const response = await fetch(apiUrl`/items/${this.refcode}/access-token-info`, {
           method: "GET",
           credentials: "include",
         });
@@ -268,7 +269,7 @@ export default {
         this.isGenerating = true;
 
         try {
-          const response = await fetch(`${API_URL}/items/${this.refcode}/issue-access-token`, {
+          const response = await fetch(apiUrl`/items/${this.refcode}/issue-access-token`, {
             method: "POST",
             credentials: "include",
             headers: {
@@ -302,11 +303,11 @@ export default {
     },
     async invalidateToken() {
       const confirmed = await DialogService.confirm({
-        title: "Delete Public QR Code",
+        title: "Delete Public QR Codes",
         message:
-          "This will permanently invalidate the public QR code. Anyone with the current link will no longer be able to access this item. Are you sure?",
+          "This will permanently invalidate every public QR code and link for this item, including any that have already been printed or shared. Are you sure?",
         type: "warning",
-        confirmButtonText: "Delete Token",
+        confirmButtonText: "Delete Tokens",
         cancelButtonText: "Cancel",
       });
 
@@ -318,7 +319,7 @@ export default {
       this.errorMessage = null;
 
       try {
-        const response = await fetch(`${API_URL}/items/${this.refcode}/invalidate-access-token`, {
+        const response = await fetch(apiUrl`/items/${this.refcode}/invalidate-access-token`, {
           method: "POST",
           credentials: "include",
           headers: {

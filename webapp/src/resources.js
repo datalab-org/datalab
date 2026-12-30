@@ -271,6 +271,10 @@ export const TAG_COLOR_PALETTE = [
 // The color assigned to a newly created tag.
 export const DEFAULT_TAG_COLOR = "#95a5a6";
 
+// Shown to admins when they deactivate one or more accounts
+export const DEACTIVATION_EXPLANATION =
+  "Deactivated accounts are read-only: their users can still log in and access their own data and anything shared directly with them, but cannot make any changes, and lose any access they had through groups or as a manager. Any public links they have created will keep working.";
+
 export const cellFormats = {
   coin: "coin",
   pouch: "pouch",

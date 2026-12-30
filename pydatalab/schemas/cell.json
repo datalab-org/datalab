@@ -98,6 +98,7 @@
         },
         "block_id": {
           "description": "A shorthand random ID for the block.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "title": "Block Id",
           "type": "string"
         },
@@ -1016,11 +1017,13 @@
       "title": "Location"
     },
     "blocks_obj": {
-      "additionalProperties": {
-        "$ref": "#/$defs/DataBlockResponse"
-      },
       "default": {},
       "description": "A mapping from block ID to block data.",
+      "patternProperties": {
+        "^[A-Za-z0-9_-]{1,64}$": {
+          "$ref": "#/$defs/DataBlockResponse"
+        }
+      },
       "title": "Blocks Obj",
       "type": "object"
     },
@@ -1028,6 +1031,7 @@
       "default": [],
       "description": "The order in which to display block data in the UI.",
       "items": {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
       },
       "title": "Display Order",
@@ -1315,6 +1319,10 @@
       "title": "Characteristic Molar Mass"
     },
     "positive_electrode": {
+      "datalab_relationship": {
+        "description": "Is a constituent of",
+        "relation": "is_part_of"
+      },
       "description": "The components of the positive electrode (cathode) of the cell.",
       "items": {
         "$ref": "#/$defs/CellComponent"
@@ -1323,6 +1331,10 @@
       "type": "array"
     },
     "negative_electrode": {
+      "datalab_relationship": {
+        "description": "Is a constituent of",
+        "relation": "is_part_of"
+      },
       "description": "The components of the negative electrode (anode) of the cell.",
       "items": {
         "$ref": "#/$defs/CellComponent"
@@ -1331,6 +1343,10 @@
       "type": "array"
     },
     "electrolyte": {
+      "datalab_relationship": {
+        "description": "Is a constituent of",
+        "relation": "is_part_of"
+      },
       "description": "The components of the electrolyte of the cell.",
       "items": {
         "$ref": "#/$defs/CellComponent"
@@ -1356,6 +1372,51 @@
       "description": "The charge of the active ion species.",
       "title": "Active Ion Charge",
       "type": "number"
+    },
+    "theoretical_capacity": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "datalab_quantity": {
+        "canonical_unit": "mAh/g",
+        "display_units": {
+          "mAh/g": {
+            "scale": 1.0
+          }
+        }
+      },
+      "default": null,
+      "description": "The theoretical specific capacity of the active material, in mAh/g. This is an upper\nlimit for the material, rather than the practical capacity used to rate a cell.",
+      "title": "Theoretical Capacity"
+    },
+    "nominal_capacity": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "datalab_quantity": {
+        "canonical_unit": "mAh",
+        "display_units": {
+          "Ah": {
+            "scale": 1000.0
+          },
+          "mAh": {
+            "scale": 1.0
+          }
+        }
+      },
+      "default": null,
+      "description": "The rated or design capacity of the cell, in mAh, which defines its 1C rate. Never inferred\nfrom the theoretical capacity, which can be much higher than the capacity in practice.",
+      "title": "Nominal Capacity"
     }
   },
   "required": [

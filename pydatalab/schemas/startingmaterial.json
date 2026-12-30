@@ -70,6 +70,7 @@
         },
         "block_id": {
           "description": "A shorthand random ID for the block.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "title": "Block Id",
           "type": "string"
         },
@@ -1064,7 +1065,10 @@
       "title": "Cas"
     },
     "synthesis_constituents": {
-      "default": [],
+      "datalab_relationship": {
+        "description": "Is a constituent of",
+        "relation": "parent"
+      },
       "description": "A list of references to constituent materials giving the amount and relevant inlined details of consituent items.",
       "items": {
         "$ref": "#/$defs/Constituent"
@@ -1133,11 +1137,13 @@
       "title": "Location"
     },
     "blocks_obj": {
-      "additionalProperties": {
-        "$ref": "#/$defs/DataBlockResponse"
-      },
       "default": {},
       "description": "A mapping from block ID to block data.",
+      "patternProperties": {
+        "^[A-Za-z0-9_-]{1,64}$": {
+          "$ref": "#/$defs/DataBlockResponse"
+        }
+      },
       "title": "Blocks Obj",
       "type": "object"
     },
@@ -1145,6 +1151,7 @@
       "default": [],
       "description": "The order in which to display block data in the UI.",
       "items": {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "type": "string"
       },
       "title": "Display Order",

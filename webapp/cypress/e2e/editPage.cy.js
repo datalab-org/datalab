@@ -6,7 +6,7 @@ Cypress.on("window:before:load", (win) => {
   consoleSpy = cy.spy(win.console, "error");
 });
 
-let item_ids = ["editable_sample", "component1", "component2"];
+let item_ids = ["editable_sample", "component1", "component2", "slow_loading_sample"];
 
 before(() => {
   cy.loginViaTestMagicLink("test-user@datalab.test");
@@ -340,7 +340,7 @@ describe("Edit Page", () => {
     cy.get('img[data-testid="media-block-img"]').should("exist");
   });
 
-  it("Uploads a fake SVG, creates a Media block, and verifies sanitization", () => {
+  it("Uploads a fake SVG, creates a Media block, and checks that it is shown as an image", () => {
     let test_fname = "test_image.svg";
     cy.createTestSVG(test_fname);
     cy.uploadFileViaAPI("editable_sample", test_fname);
@@ -353,19 +353,11 @@ describe("Edit Page", () => {
       cy.get("select.file-select-dropdown").select(test_fname);
     });
 
-    // Check that the SVG is displayed
-    cy.get(".svg-wrapper").should("exist");
-    cy.get('[data-testid="test-svg"]').should("exist");
-    cy.get('[data-testid="test-circle"]').should("exist");
-
-    // Verify that malicious content has been stripped
-    cy.get(".svg-content").within(() => {
-      // Script tags should be removed
-      cy.get("script").should("not.exist");
-      // Event handlers should be removed (check that rect exists but without onclick)
-      cy.get("rect").should("exist").and("not.have.attr", "onclick");
-      cy.get("rect").should("not.have.attr", "onerror");
-    });
+    // Check that the SVG is displayed, but that none of its content is in the page itself
+    cy.get('[data-testid="media-block-svg"]')
+      .should("be.visible")
+      .and(($img) => expect($img[0].naturalWidth).to.equal(200));
+    cy.get('[data-testid="test-svg"]').should("not.exist");
   });
 
   it("Uploads an Raman data file, makes a Raman block and checks that the plot is shown", () => {
@@ -456,5 +448,28 @@ describe("Edit Page", () => {
 
     cy.wait(500);
     cy.get('[data-testid="add-block-dropdown-bottom"]').should("not.be.visible");
+  });
+
+  it("Only allows adding blocks once the item has loaded", () => {
+    cy.createSample("slow_loading_sample");
+    // Slow down loading the item, so that the page is used before it has loaded
+    cy.intercept({ method: "GET", url: /get-item-data/ }, (req) => {
+      req.on("response", (res) => res.setDelay(3000));
+    });
+    cy.get('[data-testid="search-input"]').type("slow_loading_sample");
+    cy.findByText("slow_loading_sample").click();
+
+    cy.get('[data-testid="add-block-button-top"]').should("have.class", "disabled");
+    cy.get('[data-testid="add-block-button-top"]')
+      .parent()
+      .should("have.attr", "title", "Loading the item…");
+
+    // Blocks chosen as soon as possible were previously lost, as they were picked
+    // before the item had loaded; now the clicks wait for the dropdown to be enabled
+    cy.get('[data-testid="add-block-button-top"]').click();
+    cy.get('[data-testid="add-block-dropdown"]').contains("Comment").click();
+    cy.get('[data-testid="add-block-button-top"]').click();
+    cy.get('[data-testid="add-block-dropdown"]').contains("Comment").click();
+    cy.get('.datablock-header [aria-label="updateBlock"]').should("have.length", 2);
   });
 });

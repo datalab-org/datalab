@@ -9,7 +9,6 @@ from scipy.signal import medfilt
 
 from pydatalab.blocks.base import DataBlock, event, generate_js_callback_single_float_parameter
 from pydatalab.bokeh_plots import DATALAB_BOKEH_THEME, selectable_axes_plot
-from pydatalab.file_utils import get_file_info_by_id
 from pydatalab.logger import LOGGER
 
 from .models import PeakInformation
@@ -245,7 +244,7 @@ class XRDBlock(DataBlock):
 
             for f in file_ids:
                 try:
-                    file_info = get_file_info_by_id(f, update_if_live=False)
+                    file_info = self.get_block_file(f, update_if_live=False)
                 except OSError:
                     LOGGER.warning("Missing file found in database but no on disk: %s", f)
                     continue

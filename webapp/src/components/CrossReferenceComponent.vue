@@ -37,7 +37,7 @@ export default {
   methods: {
     openEditPage() {
       if (!this.node.attrs.itemId) return;
-      window.open(`/edit/${this.node.attrs.itemId}`, "_blank");
+      window.open(`/edit/${encodeURIComponent(this.node.attrs.itemId)}`, "_blank");
     },
   },
 };

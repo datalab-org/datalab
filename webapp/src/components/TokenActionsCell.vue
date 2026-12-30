@@ -53,7 +53,7 @@ export default {
       this.isInvalidating = true;
 
       try {
-        await invalidateToken(this.token.refcode);
+        await invalidateToken(this.token.refcode, this.token._id);
 
         const tokenInArray = this.allTokens.find((t) => t._id === this.token._id);
         if (tokenInArray) {

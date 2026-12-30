@@ -3,7 +3,7 @@ import json
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from flask import Blueprint, abort, jsonify, request
+from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Unauthorized
@@ -28,7 +28,7 @@ TAGS = Blueprint("tags", __name__)
 def _require_tags_feature():
     """Gate the whole blueprint behind the `tags` feature flag."""
     if not FEATURE_FLAGS.tags:
-        abort(404)
+        raise NotFound
 
 
 @TAGS.before_request
@@ -233,14 +233,7 @@ def save_tag(tag_id):
     result = flask_mongo.db.tags.update_one({"_id": object_id}, {"$set": tag})
 
     if result.modified_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to update tag {tag_id!r}.",
-                output=result.raw_result,
-            ),
-            400,
-        )
+        raise BadRequest(f"Unable to update tag {tag_id!r}.")
 
     return jsonify(status="success"), 200
 

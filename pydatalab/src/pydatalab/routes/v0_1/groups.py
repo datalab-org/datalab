@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
+from werkzeug.exceptions import BadRequest
 
 from pydatalab.login import UserRole
 from pydatalab.models.people import Group
@@ -37,7 +38,7 @@ def search_groups():
     member_only = request.args.get("member_only", default="false").lower() == "true"
 
     if not query:
-        return jsonify({"status": "error", "message": "No query provided"}), 400
+        raise BadRequest("No query provided")
 
     group_filter = None
     if member_only and not (current_user.is_authenticated and current_user.role == UserRole.ADMIN):

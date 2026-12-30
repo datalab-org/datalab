@@ -5,12 +5,16 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from pydantic import ValidationError
 from pymongo.results import InsertOneResult, UpdateResult
+from werkzeug.exceptions import BadRequest, Conflict, NotFound, NotImplemented, Unauthorized
 
 from pydatalab.logger import LOGGER, logged_route
 from pydatalab.models.collections import Collection
-from pydatalab.models.people import AccountStatus
 from pydatalab.mongo import COLLECTIONS_FTS_FIELDS, build_search_pipeline, flask_mongo
-from pydatalab.permissions import active_users_or_get_only, get_default_permissions
+from pydatalab.permissions import (
+    active_users_or_get_only,
+    check_creators_exist,
+    get_default_permissions,
+)
 from pydatalab.routes.v0_1.items import creators_lookup, get_items_summary, groups_lookup
 
 COLLECTIONS = Blueprint("collections", __name__)
@@ -58,15 +62,7 @@ def get_collection(collection_id):
         doc = None
 
     if not doc or not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"No matching collection {collection_id=} with current authorization.",
-                }
-            ),
-            404,
-        )
+        raise NotFound(f"No matching collection {collection_id=} with current authorization.")
 
     collection = Collection(**doc)
 
@@ -100,19 +96,14 @@ def create_collection():
     starting_members = data.pop("starting_members", [])
     # Consumed below to populate `creator_ids`; not a field of `Collection` itself.
     additional_creators = data.pop("additional_creators", None)
+    # Links to other collections share access, so cannot be set here
+    data.pop("relationships", None)
 
     if not current_user.is_authenticated:
-        return (
-            dict(
-                status="error",
-                message="Unable to create new collection without user authentication.",
-                collection_id=data.get("collection_id"),
-            ),
-            401,
-        )
+        raise Unauthorized("Unable to create new collection without user authentication.")
 
     if copy_from_id:
-        raise NotImplementedError("Copying collections is not yet implemented.")
+        raise NotImplemented("Copying collections is not yet implemented.")  # noqa: F901
 
     data["creator_ids"] = [current_user.person.immutable_id]
     data["creators"] = [
@@ -123,10 +114,13 @@ def create_collection():
     ]
 
     if additional_creators:
-        for c in additional_creators:
-            creator_id = c.get("_id") or c.get("immutable_id")
-            if creator_id:
-                data["creator_ids"].append(ObjectId(creator_id))
+        additional_creator_ids = [
+            ObjectId(creator_id)
+            for c in additional_creators
+            if (creator_id := c.get("_id") or c.get("immutable_id"))
+        ]
+        check_creators_exist(additional_creator_ids)
+        data["creator_ids"].extend(additional_creator_ids)
 
     if data.get("groups"):
         data["group_ids"] = []
@@ -137,13 +131,8 @@ def create_collection():
 
     # check to make sure that item_id isn't taken already
     if flask_mongo.db.collections.find_one({"collection_id": data["collection_id"]}):
-        return (
-            dict(
-                status="error",
-                message=f"collection_id_validation_error: {data['collection_id']!r} already exists in database.",
-                collection_id=data["collection_id"],
-            ),
-            409,  # 409: Conflict
+        raise Conflict(
+            f"collection_id_validation_error: {data['collection_id']!r} already exists in database."
         )
 
     data["last_modified"] = data.get(
@@ -154,29 +143,15 @@ def create_collection():
         data_model = Collection(**data)
 
     except ValidationError as error:
-        return (
-            dict(
-                status="error",
-                message=f"Unable to create new collection with ID {data['collection_id']}.",
-                item_id=data["collection_id"],
-                output=str(error),
-            ),
-            400,
-        )
+        raise BadRequest(
+            f"Unable to create new collection with ID {data['collection_id']}: {error}"
+        ) from error
 
     result: InsertOneResult = flask_mongo.db.collections.insert_one(
         data_model.model_dump(exclude={"creators", "groups"})
     )
     if not result.acknowledged:
-        return (
-            dict(
-                status="error",
-                message=f"Failed to add new collection {data['collection_id']!r} to database.",
-                collection_id=data["collection_id"],
-                output=result.raw_result,
-            ),
-            400,
-        )
+        raise BadRequest(f"Failed to add new collection {data['collection_id']!r} to database.")
 
     data_model.immutable_id = result.inserted_id
 
@@ -236,13 +211,7 @@ def save_collection(collection_id):
     updated_data = request_json.get("data")
 
     if not updated_data:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to find any data in request to update {collection_id=} with.",
-            ),
-            204,  # 204: No content
-        )
+        raise BadRequest(f"Unable to find any data in request to update {collection_id=} with.")
 
     # These keys should not be updated here and cannot be modified by the user through this endpoint
     for k in (
@@ -253,6 +222,7 @@ def save_collection(collection_id):
         "collection_id",
         "groups",
         "group_ids",
+        "relationships",
     ):
         if k in updated_data:
             del updated_data[k]
@@ -264,42 +234,29 @@ def save_collection(collection_id):
     )
 
     if not collection:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to find item with appropriate permissions and {collection_id=}.",
-            ),
-            400,
-        )
+        raise NotFound(f"Unable to find item with appropriate permissions and {collection_id=}.")
 
     collection.update(updated_data)
 
     try:
         collection = Collection(**collection).model_dump()
     except ValidationError as exc:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to update item {collection_id=} with new data {updated_data}",
-                output=str(exc),
-            ),
-            400,
-        )
+        raise BadRequest(
+            f"Unable to update item {collection_id=} with new data {updated_data}: {exc}"
+        ) from exc
+
+    # Permissions may have changed since the collection was loaded, so check them again and never
+    # write back the loaded copy
+    for k in ("creator_ids", "group_ids"):
+        collection.pop(k, None)
 
     result: UpdateResult = flask_mongo.db.collections.update_one(
-        {"collection_id": collection_id},
+        {"collection_id": collection_id, **get_default_permissions(user_only=True)},
         {"$set": collection},
     )
 
     if result.modified_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"Unable to update item {collection_id=} with new data {updated_data}",
-                output=result.raw_result,
-            ),
-            400,
-        )
+        raise BadRequest(f"Unable to update item {collection_id=} with new data {updated_data}")
 
     return jsonify(status="success"), 200
 
@@ -317,15 +274,7 @@ def update_collection_permissions(collection_id: str):
     )  # type: ignore
 
     if not current_collection:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"No valid collection found with the given {collection_id=}.",
-                }
-            ),
-            401,
-        )
+        raise NotFound(f"No valid collection found with the given {collection_id=}.")
 
     current_creator_ids = current_collection["creator_ids"]
 
@@ -336,7 +285,7 @@ def update_collection_permissions(collection_id: str):
         creators_requested = True
         new_creators = request_json["creators"]
         if not isinstance(new_creators, list):
-            raise RuntimeError("Invalid creators list provided in request.")
+            raise BadRequest("Invalid creators list provided in request.")
 
         creator_ids = [
             ObjectId(creator.get("immutable_id", None))
@@ -348,7 +297,7 @@ def update_collection_permissions(collection_id: str):
         groups_requested = True
         new_groups = request_json["groups"]
         if not isinstance(new_groups, list):
-            raise RuntimeError("Invalid groups list provided in request.")
+            raise BadRequest("Invalid groups list provided in request.")
 
         group_ids = [
             ObjectId(group.get("immutable_id", None))
@@ -357,58 +306,20 @@ def update_collection_permissions(collection_id: str):
         ]
 
     if not groups_requested and not creators_requested:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": "No valid creator or group IDs found in the request.",
-                }
-            ),
-            400,
-        )
+        raise BadRequest("No valid creator or group IDs found in the request.")
 
-    # Deleted users cannot be newly added as creators, but any already present are kept
-    if creator_ids:
-        found_creator_ids = [
-            d
-            for d in flask_mongo.db.users.find(
-                {
-                    "_id": {"$in": creator_ids},
-                    "$or": [
-                        {"account_status": {"$ne": AccountStatus.DELETED}},
-                        {"_id": {"$in": current_creator_ids}},
-                    ],
-                },
-                {"_id": 1},
-            )
-        ]  # type: ignore
-        if len(found_creator_ids) != len(creator_ids):
-            return (
-                jsonify(
-                    {
-                        "status": "error",
-                        "message": "One or more creator IDs not found in the database.",
-                    }
-                ),
-                400,
-            )
+    check_creators_exist(creator_ids, current_creator_ids)
 
     if group_ids:
         found_group_ids = [
             d for d in flask_mongo.db.groups.find({"_id": {"$in": group_ids}}, {"_id": 1})
         ]  # type: ignore
         if len(found_group_ids) != len(group_ids):
-            return (
-                jsonify(
-                    {
-                        "status": "error",
-                        "message": "One or more group IDs not found in the database.",
-                    }
-                ),
-                400,
-            )
+            raise BadRequest("One or more group IDs not found in the database.")
 
-    if creator_ids and creators_requested:
+    # Whenever creators are requested, the requester and base owner are always kept, so an empty
+    # (or ID-less) creators list cannot orphan a collection and make it (and its items) public
+    if creators_requested and (creator_ids or current_creator_ids):
         current_user_id = current_user.person.immutable_id
         try:
             creator_ids.remove(current_user_id)
@@ -445,12 +356,9 @@ def update_collection_permissions(collection_id: str):
     )
 
     if result.matched_count != 1:
-        return jsonify(
-            {
-                "status": "error",
-                "message": "Failed to update permissions: collection not found or insufficient permissions.",
-            }
-        ), 400
+        raise NotFound(
+            "Failed to update permissions: collection not found or insufficient permissions."
+        )
 
     return jsonify({"status": "success"}), 200
 
@@ -470,14 +378,8 @@ def delete_collection(collection_id: str):
                 }
             )
             if result.deleted_count != 1:
-                return (
-                    jsonify(
-                        {
-                            "status": "error",
-                            "message": f"Authorization required to attempt to delete collection with {collection_id=} from the database.",
-                        }
-                    ),
-                    401,
+                raise NotFound(
+                    f"No valid collection found with {collection_id=} and current authorization."
                 )
 
             # If successful, remove collection from all matching items relationships
@@ -526,7 +428,7 @@ def search_collections():
     nresults = request.args.get("nresults", default=100, type=int)
 
     if not query:
-        return jsonify({"status": "error", "message": "No query provided."}), 400
+        raise BadRequest("No query provided.")
 
     permissions = get_default_permissions(user_only=False)
     pipeline = build_search_pipeline(query, COLLECTIONS_FTS_FIELDS, permissions)
@@ -559,17 +461,17 @@ def add_items_to_collection(collection_id):
     )
 
     if not collection:
-        return jsonify({"error": "Collection not found"}), 404
+        raise NotFound("Collection not found")
 
     if not refcodes:
-        return jsonify({"error": "No item provided"}), 400
+        raise BadRequest("No item provided")
 
     item_count = flask_mongo.db.items.count_documents(
         {"refcode": {"$in": refcodes}, **get_default_permissions()}
     )
 
     if item_count == 0:
-        return jsonify({"error": "No matching items found"}), 404
+        raise NotFound("No matching items found")
 
     update_result = flask_mongo.db.items.update_many(
         {"refcode": {"$in": refcodes}, **get_default_permissions()},
@@ -588,7 +490,7 @@ def add_items_to_collection(collection_id):
     )
 
     if update_result.matched_count == 0:
-        return (jsonify({"status": "error", "message": "Unable to add to collection."}), 400)
+        raise BadRequest("Unable to add to collection.")
 
     if update_result.modified_count == 0:
         return (
@@ -614,10 +516,10 @@ def remove_items_from_collection(collection_id):
     )
 
     if not collection:
-        return jsonify({"error": "Collection not found"}), 404
+        raise NotFound("Collection not found")
 
     if not refcodes:
-        return jsonify({"error": "No refcodes provided"}), 400
+        raise BadRequest("No refcodes provided")
 
     update_result = flask_mongo.db.items.update_many(
         {"refcode": {"$in": refcodes}, **get_default_permissions()},
@@ -632,7 +534,7 @@ def remove_items_from_collection(collection_id):
     )
 
     if update_result.matched_count == 0:
-        return jsonify({"status": "error", "message": "No matching items found."}), 404
+        raise NotFound("No matching items found.")
 
     elif update_result.matched_count != len(refcodes):
         return jsonify(

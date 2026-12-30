@@ -1,5 +1,3 @@
-<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
-
 # Deploying *datalab* and server administration
 
 This document will describe the process of manually deploying a *datalab* instance with
@@ -241,6 +239,19 @@ JSON logs can be read by hand in the pretty format by piping them through `pytho
 ```shell
 docker compose logs --no-log-prefix -f api | docker compose exec -T api /opt/.venv/bin/python -m pydatalab.logger
 ```
+
+### Deactivating and deleting user accounts
+
+Admins can deactivate or delete accounts from the user management page of the web app.
+
+- **Deactivating** an account makes it read-only. It is meant for people who have left the group and no longer need to make changes, but still want to access and analyse their data.
+  They can still log in, use their API keys and read or download their own items and any that are shared directly with them, but they cannot create, edit or share anything themselves.
+  They also lose any access they had through their groups or as the manager of other users.
+  Admins are notified by email when a deactivated user logs in, if email notifications are configured, and can reactivate the account at any time, which also restores its access through groups and as a manager.
+- **Deleting** an account removes the user's personal data and API keys, and permanently prevents it from being used to log in. Anything they created is kept. This cannot be undone.
+
+Deactivating an account does not remove all access, so is not enough if an account has been compromised.
+In either case, any access tokens (e.g., public QR code links) that the user has created will keep working until they are invalidated by an admin.
 
 ### Importing chemical inventories
 

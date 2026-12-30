@@ -1,3 +1,5 @@
+import html
+import json
 import warnings
 from collections.abc import Sequence
 
@@ -550,8 +552,10 @@ def selectable_axes_plot(
             input_widget = TextInput(title=parameter["label"], value=str(parameter["value"]))
             if parameter["event"]:
                 code = parameter["event"]
-                label = parameter["label"]
-                code += f"\nconsole.log('Dispatched event for {label}', cb_obj.value)"
+                code += (
+                    f"\nconsole.log('Dispatched event for', "
+                    f"{json.dumps(str(parameter['label']))}, cb_obj.value)"
+                )
                 input_widget.js_on_change("value", *[CustomJS(code=code)])
             input_widgets.append(input_widget)
 
@@ -587,8 +591,11 @@ def selectable_axes_plot(
             plot_columns = [save_data] + plot_columns
 
     if show_table:
+        # Bokeh renders column titles as HTML, but these names come from uploaded files
         table = DataTable(
-            source=source, columns=[TableColumn(field=c) for c in all_columns], editable=False
+            source=source,
+            columns=[TableColumn(field=c, title=html.escape(str(c))) for c in all_columns],
+            editable=False,
         )
         plot_columns = [table] + plot_columns
 

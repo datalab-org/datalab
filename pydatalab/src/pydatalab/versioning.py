@@ -29,7 +29,7 @@ def apply_protected_fields(restored_data: dict, current_item: dict) -> dict:
     - refcode: Immutable identifier
     - _id: Database primary key
     - immutable_id: Database ObjectId reference
-    - creator_ids: Ownership/permissions information
+    - creator_ids and group_ids: Ownership/permissions information
     - file_ObjectIds: File attachments managed separately
     - version: Always increments forward to prevent collisions
 
@@ -42,14 +42,20 @@ def apply_protected_fields(restored_data: dict, current_item: dict) -> dict:
     """
     protected_fields = [
         "refcode",
+        # `item_id` is a mutable label rather than an identity, but restoring an old
+        # one could collide with an item that has since taken it (unique index).
+        "item_id",
         "_id",
         "immutable_id",
         "creator_ids",
+        "group_ids",
         "file_ObjectIds",
         "version",
     ]
 
     for field in protected_fields:
+        # Fields that the current item lacks must not come back from the snapshot either
+        restored_data.pop(field, None)
         if field in current_item:
             restored_data[field] = current_item[field]
 
@@ -78,6 +84,23 @@ The permissions themselves (`creator_ids` and `group_ids`) are deliberately *not
 a change of ownership is recorded in an item's history like any other edit.
 
 """
+
+
+def item_versions_query(item: dict) -> dict:
+    """Return a query for the versions that belong to the given stored item.
+
+    Versions are retained when their item is deleted, so a matching `refcode` alone does not
+    prove that a version belongs to this item: the immutable database ID recorded in the
+    snapshot must match too. Any snapshots that did not record one are matched by `refcode`.
+
+    Args:
+        item: The stored item, with at least its `_id` and `refcode`
+
+    Returns:
+        A MongoDB query for the `item_versions` collection
+
+    """
+    return {"refcode": item["refcode"], "data._id": {"$in": [item["_id"], None]}}
 
 
 def get_next_version_number(refcode: str) -> int:
@@ -208,7 +231,7 @@ def save_version_snapshot(
     # Skip creating a new version if content is identical to the last snapshot.
     # Excludes fields that change mechanically on every save and don't reflect real edits.
     last_version = flask_mongo.db.item_versions.find_one(
-        {"refcode": refcode}, sort=[("version", -1)]
+        item_versions_query(item), sort=[("version", -1)]
     )
     if last_version:
         current_data = {k: v for k, v in item.items() if k not in MECHANICAL_FIELDS}

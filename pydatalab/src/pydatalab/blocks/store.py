@@ -199,8 +199,9 @@ def authorize_and_get_blocks_data(item_id: str | None, block_id: str) -> dict | 
     returns the stored `blocks_obj` value for `block_id` (embedded payload or
     reference).
 
-    Read-level access is sufficient, matching the permissions applied to block
-    writes on embedded blocks before blocks were separated out (#1951).
+    Write access to the item is required. Users with only read access (e.g.,
+    via a group or a collection) can still process blocks through
+    `/update-block/`, but the result is not saved.
 
     Returns:
         The stored `blocks_obj` value, or `None` if the item has no entry for
@@ -212,7 +213,7 @@ def authorize_and_get_blocks_data(item_id: str | None, block_id: str) -> dict | 
         raise BadRequest("`item_id` must be provided when saving a block.")
 
     item = flask_mongo.db.items.find_one(
-        {"item_id": item_id, **get_default_permissions(user_only=False)},
+        {"item_id": item_id, **get_default_permissions(user_only=True)},
         {f"blocks_obj.{block_id}": 1},
     )
     if not item:

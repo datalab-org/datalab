@@ -259,7 +259,7 @@ class ServerConfig(BaseSettings):
 
     AUTO_ACTIVATE_ACCOUNTS: bool = Field(
         False,
-        description="Whether to automatically activate accounts created via any registration method.",
+        description="Whether to automatically activate accounts created via any registration method. This does not override any restrictions on who can register, such as `GITHUB_ORG_ALLOW_LIST` or `EMAIL_DOMAIN_ALLOW_LIST`.",
     )
 
     EMAIL_DOMAIN_ALLOW_LIST: list[str] | None = Field(
@@ -284,15 +284,23 @@ class ServerConfig(BaseSettings):
 
     MAX_CONTENT_LENGTH: int = Field(
         10 * 1000**3,
-        description=r"""Direct mapping to the equivalent Flask setting. In practice, limits the file size that can be uploaded.
+        description=r"""Direct mapping to the equivalent Flask setting, which limits the file size that can be uploaded.
 Defaults to 10 GB to avoid filling the tmp directory of a server.
+Only file upload endpoints accept bodies this large; all other requests are limited by `MAX_JSON_CONTENT_LENGTH`.
 
 Warning: this value will overwrite any other values passed to `FLASK_MAX_CONTENT_LENGTH` but is included here to clarify
 its importance when deploying a datalab instance.""",
     )
 
+    MAX_JSON_CONTENT_LENGTH: int = Field(
+        32 * 1024**2,
+        description="""The maximum size (in bytes) of a request body for any endpoint other than file upload (32 MiB by default).
+Request bodies such as JSON are read fully into memory, so this is kept much smaller than `MAX_CONTENT_LENGTH`,
+which only applies to file uploads.""",
+    )
+
     MAX_BATCH_CREATE_SIZE: int = Field(
-        10_000,
+        100,
         description="Maximum number of items that can be created in a single batch operation.",
     )
 

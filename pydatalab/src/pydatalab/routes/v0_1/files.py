@@ -5,12 +5,14 @@ from bson.errors import InvalidId
 from flask import Blueprint, jsonify, request, send_from_directory
 from flask_login import current_user
 from pymongo import ReturnDocument
+from werkzeug.exceptions import BadRequest, Forbidden, Unauthorized
 from werkzeug.utils import secure_filename
 
 import pydatalab.mongo
 from pydatalab import file_utils
 from pydatalab.config import CONFIG
 from pydatalab.permissions import active_users_or_get_only, get_default_permissions
+from pydatalab.utils import allow_large_request_body
 
 FILES = Blueprint("files", __name__)
 
@@ -39,16 +41,7 @@ def get_file(file_id: str, filename: str):
     if not pydatalab.mongo.flask_mongo.db.items.find_one(
         {"file_ObjectIds": {"$in": [_file_id]}, **get_default_permissions(user_only=False)}
     ):
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "Authorization required to access file",
-                }
-            ),
-            401,
-        )
+        raise Forbidden("Authorization required to access file")
 
     path = os.path.join(CONFIG.FILE_DIRECTORY, secure_filename(file_id))
     response = send_from_directory(path, filename)
@@ -66,6 +59,7 @@ def get_file(file_id: str, filename: str):
 
 
 @FILES.route("/upload-file/", methods=["POST"])
+@allow_large_request_body
 def upload():
     """Upload a file to the server and save it to the database.
 
@@ -76,26 +70,18 @@ def upload():
 
     Additional POST parameters are required:
         - `item_id`: the ID of the item to which the file is attached
-        - `replace_file`: the database ID of the file to replace, if any
+        - `replace_file`: the database ID of the file to replace, if any. The file must already
+            be attached to the item, and the user must be able to edit the item.
 
     """
 
     if not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "File upload requires login.",
-                }
-            ),
-            401,
-        )
+        raise Unauthorized("File upload requires login.")
 
     if len(request.files) == 0:
-        return jsonify(error="No file in request"), 400
+        raise BadRequest("No file in request")
     if "item_id" not in request.form:
-        return jsonify(error="No item id provided in form"), 400
+        raise BadRequest("No item id provided in form")
     item_id = request.form["item_id"]
     replace_file_id = request.form["replace_file"]
 
@@ -105,7 +91,9 @@ def upload():
     file = request.files[next(iter(request.files))]
     if is_update:
         try:
-            file_information = file_utils.update_uploaded_file(file, ObjectId(replace_file_id))
+            file_information = file_utils.update_uploaded_file(
+                file, ObjectId(replace_file_id), item_id=item_id
+            )
         except file_utils.NotModified:
             return (
                 jsonify(
@@ -139,16 +127,7 @@ def upload():
 @FILES.route("/add-remote-file-to-sample/", methods=["POST"])
 def add_remote_file_to_sample():
     if not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "Adding a file to a sample requires login.",
-                }
-            ),
-            401,
-        )
+        raise Unauthorized("Adding a file to a sample requires login.")
 
     request_json = request.get_json()
     item_id = request_json["item_id"]
@@ -177,16 +156,7 @@ def delete_file_from_sample():
     """Remove a file from a sample, but don't delete the actual file (for now)"""
 
     if not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "Adding a file to a sample requires login.",
-                }
-            ),
-            401,
-        )
+        raise Unauthorized("Adding a file to a sample requires login.")
 
     request_json = request.get_json()
 
@@ -197,14 +167,8 @@ def delete_file_from_sample():
         {"$pull": {"file_ObjectIds": file_id}},
     )
     if result.modified_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"Not authorized to perform file removal from sample {item_id=}",
-                output=result.raw_result,
-            ),
-            401,
-        )
+        raise Forbidden(f"Not authorized to perform file removal from sample {item_id=}")
+
     updated_file_entry = pydatalab.mongo.flask_mongo.db.files.find_one_and_update(
         {"_id": file_id},
         {"$pull": {"item_ids": item_id}},
@@ -212,12 +176,8 @@ def delete_file_from_sample():
     )
 
     if not updated_file_entry:
-        return (
-            jsonify(
-                status="error",
-                message=f"{item_id} {file_id} delete failed. Something went wrong with the db call to remove sample from file",
-            ),
-            400,
+        raise BadRequest(
+            f"{item_id} {file_id} delete failed. Something went wrong with the db call to remove sample from file"
         )
 
     return (
@@ -229,57 +189,3 @@ def delete_file_from_sample():
         ),
         200,
     )
-
-
-@FILES.route("/delete-file/", methods=["POST"])
-def delete_file():
-    """delete a data file from the uploads/item_id folder"""
-
-    if not current_user.is_authenticated:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "title": "Not Authorized",
-                    "detail": "Adding a file to a sample requires login.",
-                }
-            ),
-            401,
-        )
-
-    request_json = request.get_json()
-
-    item_id = request_json["item_id"]
-    filename = request_json["filename"]
-
-    secure_item_id = secure_filename(item_id)
-    secure_fname = secure_filename(filename)
-
-    path = os.path.join(CONFIG.FILE_DIRECTORY, secure_item_id, secure_fname)
-
-    if not os.path.isfile(path):
-        return (
-            jsonify(
-                status="error",
-                message=f"Delete failed. file not found: {path}",
-            ),
-            400,
-        )
-
-    result = pydatalab.mongo.flask_mongo.db.items.update_one(
-        {"item_id": item_id, **get_default_permissions(user_only=True)},
-        {"$pull": {"files": filename}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if result.matched_count != 1:
-        return (
-            jsonify(
-                status="error",
-                message=f"{item_id} {filename} delete failed. Something went wrong with the db call. File not deleted.",
-                output=result.raw_result,
-            ),
-            400,
-        )
-    os.remove(path)
-
-    return jsonify({"status": "success"}), 200

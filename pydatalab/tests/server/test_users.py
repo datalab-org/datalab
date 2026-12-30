@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_get_current_user_unauthenticated(unauthenticated_client):
     """Test that the API key for the demo user has been set correctly."""
 
@@ -178,7 +181,7 @@ def test_groups(
 
     # Group ID must be unique
     resp = admin_client.put("/groups", json=good_group)
-    assert resp.status_code == 400
+    assert resp.status_code == 409
 
     # Request must come from admin
     # Make ID unique so that this would otherwise pass
@@ -282,3 +285,35 @@ def test_user_update_unchanged_email_reverification(client, database, user_id, m
     user = database.users.find_one({"_id": user_id})
     assert user["contact_email"] == "unchanged@example.org"
     assert len([i for i in user["identities"] if i["identifier"] == "unchanged@example.org"]) == 1
+
+
+@pytest.mark.parametrize("status", ["active", "unverified", "deactivated"])
+def test_users_cannot_set_own_account_status(client, database, user_id, status):
+    response = client.patch(f"/users/{user_id}", json={"account_status": status})
+    assert response.status_code == 403
+    assert database.users.find_one({"_id": user_id})["account_status"] == "active"
+
+
+def test_user_update_does_not_modify_concurrently_deleted_account(
+    client, database, user_id, monkeypatch
+):
+    """If an account is deleted whilst its user is updating their profile, then nothing should be
+    written back to it."""
+    original = database.users.find_one({"_id": user_id})
+
+    def delete_account(*args, **kwargs):
+        database.users.update_one({"_id": user_id}, {"$set": {"account_status": "deleted"}})
+
+    monkeypatch.setattr("pydatalab.routes.v0_1.users._send_magic_link_email", delete_account)
+    try:
+        response = client.patch(
+            f"/users/{user_id}",
+            json={"display_name": "Changed", "contact_email": "concurrent@example.org"},
+        )
+        assert response.status_code == 400
+        user = database.users.find_one({"_id": user_id})
+        assert user["account_status"] == "deleted"
+        assert user.get("contact_email") == original.get("contact_email")
+        assert user["display_name"] == original["display_name"]
+    finally:
+        database.users.replace_one({"_id": user_id}, original)

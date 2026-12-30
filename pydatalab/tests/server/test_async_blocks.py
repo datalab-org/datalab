@@ -95,6 +95,27 @@ class TestAsyncUpdateBlock:
 
         database.tasks.delete_one({"task_id": data["task_id"]})
 
+    def test_update_block_async_only_persists_with_write_access(
+        self, admin_client, client, sample_with_block, mock_scheduler, database
+    ):
+        """A user with read-only (group) access can trigger async processing, but
+        the scheduled job is told not to persist the result; the item's creator's
+        job is."""
+        _, _, block_data = sample_with_block
+
+        with patch("pydatalab.config.CONFIG.ASYNC_BLOCK_TYPES", ["comment"]):
+            reader_response = client.post("/update-block/", json={"block_data": block_data})
+            writer_response = admin_client.post("/update-block/", json={"block_data": block_data})
+
+        assert reader_response.status_code == 202
+        assert writer_response.status_code == 202
+        reader_call, writer_call = mock_scheduler.add_job.call_args_list[-2:]
+        assert reader_call.kwargs["args"][-1] is False
+        assert writer_call.kwargs["args"][-1] is True
+
+        for response in (reader_response, writer_response):
+            database.tasks.delete_one({"task_id": response.json["task_id"]})
+
     def test_update_block_returns_200_when_not_async(self, admin_client, sample_with_block):
         """When a block type is NOT in ASYNC_BLOCK_TYPES, update_block should
         process synchronously and return 200."""
@@ -453,6 +474,67 @@ class TestProcessBlockAsync:
         assert gridfs_data["blocktype"] == "comment"
 
         # Clean up
+        bucket.delete(stream._id)
+        database.tasks.delete_one({"task_id": task_id})
+        database.items.delete_one({"item_id": item_id})
+
+    def test_processing_without_persist(self, app, user_id, another_user_id, group_id, database):
+        """With `persist=False` (a reader), the block is processed and the result
+        handed back via GridFS, but the stored block is left unchanged."""
+        from pydatalab.routes.v0_1.blocks import _process_block_async
+
+        task_id = "test-direct-async-no-persist"
+        item_id = "test_item_direct_no_persist"
+        block_id = "test_block_direct_no_persist"
+
+        database.items.insert_one(
+            {
+                "item_id": item_id,
+                "refcode": f"test:{item_id}",
+                "type": "samples",
+                "creator_ids": [another_user_id],
+                "group_ids": [group_id],
+                "blocks_obj": {
+                    block_id: {
+                        "blocktype": "comment",
+                        "block_id": block_id,
+                        "item_id": item_id,
+                        "freeform_comment": "Original comment",
+                    },
+                },
+            }
+        )
+
+        task = Task(
+            task_id=task_id,
+            type=TaskType.BLOCK_PROCESSING,
+            creator_id=user_id,
+            status=TaskStatus.PENDING,
+            spec=BlockProcessingTaskSpec(item_id=item_id, block_id=block_id),
+        )
+        database.tasks.insert_one(task.model_dump())
+
+        block_data = {
+            "blocktype": "comment",
+            "block_id": block_id,
+            "item_id": item_id,
+            "freeform_comment": "Reader comment",
+        }
+
+        _process_block_async(task_id, block_data, None, str(user_id), False)
+
+        updated_task = database.tasks.find_one({"task_id": task_id})
+        assert updated_task["status"] == TaskStatus.READY
+
+        from pydatalab.mongo import get_database
+
+        bucket = gridfs.GridFSBucket(get_database(), bucket_name="block_data")
+        stream = bucket.open_download_stream_by_name(task_id)
+        assert json.loads(stream.read())["freeform_comment"] == "Reader comment"
+
+        stored = database.items.find_one({"item_id": item_id})["blocks_obj"][block_id]
+        assert stored["freeform_comment"] == "Original comment"
+
         bucket.delete(stream._id)
         database.tasks.delete_one({"task_id": task_id})
         database.items.delete_one({"item_id": item_id})

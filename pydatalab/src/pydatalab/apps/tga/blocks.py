@@ -8,7 +8,6 @@ from scipy.signal import savgol_filter
 from pydatalab.apps.tga.parsers import parse_mt_mass_spec_ascii
 from pydatalab.blocks.base import DataBlock
 from pydatalab.bokeh_plots import DATALAB_BOKEH_GRID_THEME, selectable_axes_plot
-from pydatalab.file_utils import get_file_info_by_id
 from pydatalab.logger import LOGGER
 
 
@@ -31,7 +30,7 @@ class MassSpecBlock(DataBlock):
             LOGGER.warning("No file set in the DataBlock")
             return
         else:
-            file_info = get_file_info_by_id(self.data["file_id"], update_if_live=True)
+            file_info = self.get_block_file(self.data["file_id"], update_if_live=True)
             ext = os.path.splitext(file_info["location"].split("/")[-1])[-1].lower()
             if ext not in self.accepted_file_extensions:
                 LOGGER.warning(

@@ -8,7 +8,6 @@ from flask_login import current_user
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Unauthorized
 
-from pydatalab.config import CONFIG
 from pydatalab.logger import LOGGER
 from pydatalab.models.people import AccountStatus, IdentityType, Person
 from pydatalab.mongo import (
@@ -51,6 +50,9 @@ def save_user(user_id):
 
     if current_user.id != user_id and current_user.role != "admin":
         raise Forbidden("Current user not allowed to edit this profile.")
+
+    if account_status is not None and current_user.role != "admin":
+        raise Forbidden("Only admins can change the status of an account.")
 
     if account_status == AccountStatus.DELETED:
         raise BadRequest("Accounts must be deleted via the dedicated admin endpoint.")
@@ -126,6 +128,7 @@ def save_user(user_id):
         push_result = flask_mongo.db.users.update_one(
             {
                 "_id": ObjectId(user_id),
+                "account_status": {"$ne": AccountStatus.DELETED},
                 "identities": {"$not": {"$elemMatch": email_identity_match}},
             },
             {
@@ -157,7 +160,6 @@ def save_user(user_id):
                 _send_magic_link_email(
                     email=contact_email,
                     token=token,
-                    referrer=CONFIG.APP_URL,
                     purpose="verify",
                 )
             except RuntimeError as e:
@@ -167,7 +169,11 @@ def save_user(user_id):
     if not update:
         return jsonify({"status": "success", "message": "No update to perform."}), 200
 
-    update_result = flask_mongo.db.users.update_one({"_id": ObjectId(user_id)}, {"$set": update})
+    # The account may have been deleted since it was checked above
+    update_result = flask_mongo.db.users.update_one(
+        {"_id": ObjectId(user_id), "account_status": {"$ne": AccountStatus.DELETED}},
+        {"$set": update},
+    )
 
     if update_result.matched_count != 1:
         raise BadRequest("Unable to update user.")
@@ -189,7 +195,7 @@ def get_user_activity(user_id):
     """Get activity data for a specific user (creation dates)."""
 
     if str(current_user.person.immutable_id) != user_id and current_user.role != "admin":
-        return jsonify({"status": "error", "message": "Unauthorized"}), 403
+        raise Forbidden("User not allowed to view this activity.")
 
     months = int(request.args.get("months", 12))
 
@@ -237,7 +243,7 @@ def search_users():
     nresults = request.args.get("nresults", default=100, type=int)
 
     if not query:
-        return jsonify({"status": "error", "message": "No query provided."}), 400
+        raise BadRequest("No query provided.")
 
     # Deleted accounts cannot be given access to anything, so are never offered as results
     pipeline = build_search_pipeline(

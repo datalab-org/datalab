@@ -887,7 +887,7 @@ def test_add_items_to_collection_not_found(client):
 
     response = client.post(f"/collections/{collection_id}", json={"data": {"refcodes": []}})
     assert response.status_code == 404
-    assert response.json["error"] == "Collection not found"
+    assert response.json["message"] == "Collection not found"
 
 
 @pytest.mark.dependency(depends=["test_add_items_to_collection_not_found"])
@@ -897,7 +897,7 @@ def test_add_items_to_collection_no_items(client, default_collection):
     )
 
     assert response.status_code == 400
-    assert response.json["error"] == "No item provided"
+    assert response.json["message"] == "No item provided"
 
 
 @pytest.mark.dependency(depends=["test_add_items_to_collection_no_items"])
@@ -908,7 +908,7 @@ def test_add_items_to_collection_no_matching_items(client, default_collection):
         f"/collections/{default_collection.collection_id}", json={"data": {"refcodes": refcodes}}
     )
     assert response.status_code == 404
-    assert response.json["error"] == "No matching items found"
+    assert response.json["message"] == "No matching items found"
 
 
 @pytest.mark.dependency(depends=["test_add_items_to_collection_no_matching_items"])
@@ -1017,7 +1017,7 @@ def test_remove_items_from_collection_not_found(client):
 
     assert response.status_code == 404
     data = response.get_json()
-    assert data["error"] == "Collection not found"
+    assert data["message"] == "Collection not found"
 
 
 @pytest.mark.dependency()
@@ -1033,7 +1033,7 @@ def test_remove_items_from_collection_no_items_provided(client, default_collecti
 
     assert response.status_code == 400
     data = response.get_json()
-    assert data["error"] == "No refcodes provided"
+    assert data["message"] == "No refcodes provided"
 
 
 @pytest.mark.dependency()
@@ -1515,3 +1515,82 @@ def test_save_item_with_collection_from_search(client, database):
 
     item = client.get(f"/get-item-data/{item_id}").json["item_data"]
     assert [c["collection_id"] for c in item["collections"]] == [collection_id]
+
+
+@pytest.mark.parametrize("group_can_read", [False, True])
+def test_save_item_keeps_collections_user_cannot_edit(
+    client,
+    another_client,
+    admin_client,
+    database,
+    user_id,
+    another_user_id,
+    group_id,
+    group_can_read,
+):
+    """Saving an item must never remove it from collections that the user cannot edit, whether
+    or not they can see them, but can still change those that they can edit."""
+    suffix = "shared" if group_can_read else "private"
+
+    def make_collection(test_client, collection_id):
+        response = test_client.put("/collections", json={"data": {"collection_id": collection_id}})
+        assert response.status_code == 201
+        return response.json["data"]["immutable_id"]
+
+    def stored_collections():
+        item = database.items.find_one({"item_id": item_id})
+        return {
+            str(rel["immutable_id"])
+            for rel in item["relationships"]
+            if rel["type"] == "collections"
+        }
+
+    def save(collections=None):
+        """Save the item as the web app does, optionally changing its collections."""
+        data = another_client.get(f"/get-item-data/{item_id}").json["item_data"]
+        data["description"] = f"Saved with {collections}"
+        if collections is not None:
+            data["collections"] = [{"immutable_id": c} for c in collections]
+        response = another_client.post("/save-item/", json={"item_id": item_id, "data": data})
+        assert response.status_code == 200
+
+    item_id = f"item-in-{suffix}-collection"
+    not_editable = make_collection(client, f"{suffix}-collection")
+    editable = make_collection(another_client, f"{suffix}-editable-collection")
+
+    if group_can_read:
+        response = admin_client.patch(
+            f"/collections/{suffix}-collection/permissions",
+            json={"groups": [{"immutable_id": str(group_id)}]},
+        )
+        assert response.status_code == 200
+
+    response = client.post(
+        "/new-sample/",
+        json={
+            "type": "samples",
+            "item_id": item_id,
+            "collections": [{"immutable_id": not_editable}],
+        },
+    )
+    assert response.status_code == 201
+    refcode = response.json["sample_list_entry"]["refcode"]
+    response = client.patch(
+        f"/items/{refcode}/permissions",
+        json={"creators": [{"immutable_id": str(u)} for u in (user_id, another_user_id)]},
+    )
+    assert response.status_code == 200
+
+    save()
+    assert stored_collections() == {not_editable}
+
+    save([editable])
+    assert stored_collections() == {not_editable, editable}
+
+    # An ordinary save, without changing any collections
+    save()
+    assert stored_collections() == {not_editable, editable}
+
+    # Collections that can be edited can still be removed, but others cannot
+    save([])
+    assert stored_collections() == {not_editable}

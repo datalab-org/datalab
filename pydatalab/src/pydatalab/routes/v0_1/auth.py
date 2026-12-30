@@ -19,7 +19,7 @@ from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized, oaut
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
 from pymongo.errors import DuplicateKeyError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Unauthorized
 
 from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
@@ -44,6 +44,8 @@ belong to a real person."""
 OAUTH_NEXT_SESSION_KEY_PREFIX = "oauth_next_"
 OAUTH_NEXT_MAX_LENGTH = 2048
 REMEMBER_ME_SESSION_KEY = "remember_me"
+EMAIL_MAX_LENGTH = 254
+"""The maximum length of an email address that can receive mail (RFC 5321)."""
 
 
 def _oauth_next_session_key(provider_name: str) -> str:
@@ -800,11 +802,34 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
     if not email:
         raise BadRequest("No email provided")
 
-    if not re.match(r"^\S+@\S+.\S+$", email):
+    # This is reachable without authentication, so the length is checked first and the pattern
+    # can only split an address in one way (at each `@` and `.`) to avoid excessive backtracking
+    if (
+        not isinstance(email, str)
+        or len(email) > EMAIL_MAX_LENGTH
+        or not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", email)
+    ):
         raise BadRequest("Invalid email provided.")
 
     if not referrer:
         raise BadRequest("Referrer address not provided, please contact the datalab administrator")
+
+    if not CONFIG.APP_URL:
+        raise Forbidden(
+            "Magic-link authentication is unavailable as this datalab instance has no `APP_URL` configured."
+        )
+
+    # The emailed link is always built from `APP_URL`, never from the client-supplied referrer,
+    # so a mismatch is not dangerous in itself, but may indicate an attempt to exploit
+    # GHSA-g5xr-w7m6-97wv (magic links sent to arbitrary hosts) or a misconfigured `APP_URL`.
+    if urlsplit(str(referrer)).netloc.lower() != urlsplit(CONFIG.APP_URL).netloc.lower():
+        LOGGER.warning(
+            "Magic-link request for %s with referrer %r that does not match APP_URL, from %s (User-Agent %r)",
+            email,
+            referrer,
+            request.headers.get("X-Forwarded-For", request.remote_addr),
+            request.headers.get("User-Agent"),
+        )
 
 
 def _generate_and_store_token(
@@ -915,10 +940,11 @@ def _send_admin_email_notification(user: Person) -> None:
         )
 
     elif user.account_status == AccountStatus.DEACTIVATED:
-        subject = "Deactivated User Login Attempt Notification"
+        subject = "Deactivated User Login Notification"
         subject += f": {CONFIG.APP_URL}" if CONFIG.APP_URL else ""
         body = (
-            f"A deactivated user with display name {user.display_name} attempted to log in to the datalab instance at {CONFIG.APP_URL}.\n\n"
+            f"A deactivated user with display name {user.display_name} has logged in to the datalab instance at {CONFIG.APP_URL}.\n\n"
+            "Deactivated accounts are read-only: this user can still access their own data, but cannot make any changes. "
             "No action is required unless you wish to reactivate this user."
         )
 
@@ -957,14 +983,20 @@ def _unrequested_link_notice() -> str:
     return f"If you did not request this link, please do not click it, and let {contact} know."
 
 
-def _send_magic_link_email(
-    email: str, token: str, referrer: str | None, purpose: str = "authorize"
-) -> None:
-    if not referrer:
-        referrer = "https://example.com"
+def _send_magic_link_email(email: str, token: str, purpose: str = "authorize") -> None:
+    """Email a magic link containing `token` to `email`.
 
-    link = f"{referrer}?token={token}"
-    instance_url = referrer.replace("https://", "")
+    The link always points at the configured `APP_URL`: it must never be built from
+    any client-supplied value (e.g., a referrer or `Host` header), otherwise anyone could
+    request a link for a victim's email address that sends the token to a host they control.
+
+    """
+    if not CONFIG.APP_URL:
+        raise RuntimeError("Cannot send magic link emails without `APP_URL` configured.")
+
+    app_url = CONFIG.APP_URL.rstrip("/")
+    link = f"{app_url}?token={token}"
+    instance_url = re.sub(r"^https?://", "", app_url)
 
     if purpose == "authorize":
         user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
@@ -1007,7 +1039,7 @@ def generate_and_share_magic_link():
     _check_user_registration_allowed(email)
     remember = request_json.get("remember") is True
     token = _generate_and_store_token(email, intent="register", remember=remember)
-    _send_magic_link_email(email, token, referrer)
+    _send_magic_link_email(email, token)
 
     return jsonify({"status": "success", "message": "Email sent successfully."}), 200
 
@@ -1076,24 +1108,30 @@ def email_logged_in():
     if CONFIG.DISABLE_MAGIC_LINK_AUTH:
         raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
 
+    # The link must be opened as a page by the user, rather than loaded by another page (e.g., as
+    # the source of an image). Browsers that do not send this header are let through.
+    if request.headers.get("Sec-Fetch-Dest", "document") != "document":
+        raise Forbidden("Login links must be opened directly in the browser.")
+
     args = request.args
     token = args.get("token")
     if not token:
-        raise ValueError("Token not provided")
+        raise BadRequest("Token not provided")
 
     if not flask_mongo.db.magic_links.find_one({"jwt": token}):
-        raise ValueError("Token not found, please request a new one.")
+        raise BadRequest("Token not found, please request a new one.")
 
-    data = jwt.decode(
-        token,
-        CONFIG.SECRET_KEY,
-        algorithms=["HS256"],
-    )
-
-    if datetime.datetime.fromtimestamp(
-        data["exp"], tz=datetime.timezone.utc
-    ) < datetime.datetime.now(tz=datetime.timezone.utc):
-        raise ValueError("Token expired, please request a new one.")
+    try:
+        data = jwt.decode(
+            token,
+            CONFIG.SECRET_KEY,
+            algorithms=["HS256"],
+            options={"require": ["exp"]},
+        )
+    except jwt.ExpiredSignatureError:
+        raise BadRequest("Token expired, please request a new one.") from None
+    except jwt.InvalidTokenError:
+        raise BadRequest("Token is not valid, please request a new one.") from None
 
     email = data["email"]
     if not email:
@@ -1199,8 +1237,6 @@ def github_logged_in(blueprint, token):
     # Use the read:org scope to check if the user is a member of at least one of the allowed orgs
     if CONFIG.GITHUB_ORG_ALLOW_LIST:
         for org in CONFIG.GITHUB_ORG_ALLOW_LIST:
-            if str(int(org)) == org:
-                org = int(org)
             if blueprint.session.get(f"/orgs/{org}/members/{username}").ok:
                 # If this person has a GH account on the org allow list, activate their account
                 create_account = AccountStatus.ACTIVE
@@ -1209,7 +1245,7 @@ def github_logged_in(blueprint, token):
     elif CONFIG.GITHUB_ORG_ALLOW_LIST is None:
         create_account = True
 
-    if CONFIG.AUTO_ACTIVATE_ACCOUNTS:
+    if create_account and CONFIG.AUTO_ACTIVATE_ACCOUNTS:
         create_account = AccountStatus.ACTIVE
 
     find_create_or_modify_user(
@@ -1244,13 +1280,17 @@ def google_logged_in(blueprint, token):
     google_info = resp.json()
     google_user_id = str(google_info["id"])
     email = str(google_info.get("email", google_user_id))
+    email_verified = google_info.get("verified_email") is True
     name = str(google_info.get("name", email))
 
     # The domain allow list only applies to registration of new accounts; existing users
     # can always log in, and `find_create_or_modify_user` will refuse to make new accounts
     # when `create_account` is False
     create_account: bool | AccountStatus = False
-    if _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST):
+    # An unverified email does not prove membership of an allowed domain
+    if CONFIG.EMAIL_DOMAIN_ALLOW_LIST is None or (
+        email_verified and _check_email_domain(email, CONFIG.EMAIL_DOMAIN_ALLOW_LIST)
+    ):
         create_account = AccountStatus.UNVERIFIED
         if CONFIG.AUTO_ACTIVATE_ACCOUNTS:
             create_account = AccountStatus.ACTIVE
@@ -1376,8 +1416,8 @@ def get_authenticated_user_info():
         current_user_response = current_user.person.model_dump(mode="json")
         current_user_response["role"] = current_user.role.value
         return jsonify(current_user_response), 200
-    else:
-        return jsonify({"status": "failure", "message": "User must be authenticated."}), 401
+
+    raise Unauthorized("User must be authenticated.")
 
 
 @AUTH.route("/api-keys", methods=["POST"])
@@ -1456,6 +1496,7 @@ def delete_api_key(api_id):
     if not doc:
         raise NotFound(description="API key not found.")
     result = flask_mongo.db.api_keys.delete_one({"_id": ObjectId(api_id)})
+
     if result.deleted_count == 1:
         return Response("", status=204)
     else:

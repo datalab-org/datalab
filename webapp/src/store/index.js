@@ -284,20 +284,21 @@ export default createStore({
     updateBlockData(state, payload) {
       // requires the following fields in payload:
       // item_id, block_id, block_data
+      // The block may have been removed from the item while it was being processed, so make sure
+      // that the item itself has an entry for it, rather than a property inherited by all objects.
+      const blocks_obj = state.all_item_data[payload.item_id]?.blocks_obj;
+      if (!blocks_obj || !Object.hasOwn(blocks_obj, payload.block_id)) return;
+      const block = blocks_obj[payload.block_id];
       // This process should invalidate any existing bokeh plot, which may not be present if the plotting
       // in the new block failed.
-      state.all_item_data[payload.item_id]["blocks_obj"][payload.block_id]["bokeh_plot_data"] =
-        null;
-      Object.assign(
-        state.all_item_data[payload.item_id]["blocks_obj"][payload.block_id],
-        payload.block_data,
-      );
+      block["bokeh_plot_data"] = null;
+      Object.assign(block, payload.block_data);
       // if there are no block warnings or errors, make sure they are not in the store
       if (!payload.block_data.errors) {
-        delete state.all_item_data[payload.item_id]["blocks_obj"][payload.block_id].errors;
+        delete block.errors;
       }
       if (!payload.block_data.warnings) {
-        delete state.all_item_data[payload.item_id]["blocks_obj"][payload.block_id].warnings;
+        delete block.warnings;
       }
       state.saved_status_blocks[payload.block_id] = false;
     },

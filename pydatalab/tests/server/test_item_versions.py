@@ -1734,3 +1734,75 @@ class TestNoneFieldPreservation:
         flask_mongo.db.items.delete_one({"refcode": refcode})
         flask_mongo.db.item_versions.delete_many({"refcode": refcode})
         flask_mongo.db.version_counters.delete_one({"refcode": refcode})
+
+
+class TestRestoreKeepsSharing:
+    """Restoring a version must not change who an item is currently shared with."""
+
+    @staticmethod
+    def _latest_version_id(database, refcode):
+        return str(
+            database.item_versions.find_one({"refcode": refcode}, sort=[("version", -1)])["_id"]
+        )
+
+    @pytest.mark.parametrize("current_groups", ["other", "none", "unset"])
+    def test_restore_keeps_current_groups(self, client, database, group_sample, current_groups):
+        refcode = group_sample["refcode"]
+        client.post(f"/items/{refcode}/save-version/")
+        version_id = self._latest_version_id(database, refcode)
+
+        group_ids = {"other": [ObjectId()], "none": []}.get(current_groups)
+        database.items.update_one(
+            {"refcode": refcode},
+            {"$unset": {"group_ids": ""}}
+            if group_ids is None
+            else {"$set": {"group_ids": group_ids}},
+        )
+
+        response = client.post(
+            f"/items/{refcode}/restore-version/", json={"version_id": version_id}
+        )
+        assert response.status_code == 200
+        assert database.items.find_one({"refcode": refcode}).get("group_ids") == group_ids
+
+    def test_restore_keeps_current_collections(
+        self, client, another_client, another_user_id, database
+    ):
+        response = client.post(
+            "/new-sample/", json={"item_id": "restore-collections", "type": "samples"}
+        )
+        assert response.status_code == 201
+        refcode = response.json["sample_list_entry"]["refcode"]
+
+        for collection_id in ("restore-old", "restore-new"):
+            response = client.put("/collections", json={"data": {"collection_id": collection_id}})
+            assert response.status_code == 201
+        old, new = (
+            database.collections.find_one({"collection_id": c})["_id"]
+            for c in ("restore-old", "restore-new")
+        )
+        database.collections.update_one({"_id": old}, {"$push": {"creator_ids": another_user_id}})
+
+        client.post("/collections/restore-old", json={"data": {"refcodes": [refcode]}})
+        assert another_client.get(f"/items/{refcode}").status_code == 200
+        client.post(f"/items/{refcode}/save-version/")
+        version_id = self._latest_version_id(database, refcode)
+
+        client.delete("/collections/restore-old/items", json={"refcodes": [refcode]})
+        client.post("/collections/restore-new", json={"data": {"refcodes": [refcode]}})
+        assert another_client.get(f"/items/{refcode}").status_code == 404
+
+        response = client.post(
+            f"/items/{refcode}/restore-version/", json={"version_id": version_id}
+        )
+        assert response.status_code == 200
+        assert another_client.get(f"/items/{refcode}").status_code == 404
+        collections = [
+            rel["immutable_id"]
+            for rel in database.items.find_one({"refcode": refcode})["relationships"]
+            if rel["type"] == "collections"
+        ]
+        assert collections == [new]
+
+        database.collections.delete_many({"_id": {"$in": [old, new]}})
+        client.post("/delete-sample/", json={"item_id": "restore-collections"})

@@ -149,6 +149,9 @@ If your SMTP server does not require authentication (e.g., a local relay), leave
 
 Third-party options with a free tier include [resend](https://resend.com/), which can be configured to use an appropriate API key, after verifying ownership of the `MAIL_DEFAULT_SENDER` address via DNS (see [resend](https://resend.com/docs/dashboard/domains/introduction) for an example configuration).
 
+Magic links also require [`APP_URL`][pydatalab.config.ServerConfig.APP_URL] to be set to the address of the web app: every emailed link points there, and no magic links will be sent if it is unset.
+Requests from a web app at a different address are still served (with a link to `APP_URL`), but are logged as a warning, as they may indicate a misconfigured `APP_URL` or an attempt to redirect login tokens elsewhere.
+
 The email addresses that are allowed to sign up can be restricted by domain/subdomain using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
@@ -182,7 +185,9 @@ These should be provided in a `.env` file local to your app and not added to you
 
 The authorization callback URL in the GitHub app settings should be set to `<YOUR_API_URL>/login/github/authorized`.
 
-Then, you can configure [`GITHUB_ORG_ALLOW_LIST`][pydatalab.config.ServerConfig.GITHUB_ORG_ALLOW_LIST] with a list of string IDs of GitHub organizations that user's must be a public member of to register an account.
+Then, you can configure [`GITHUB_ORG_ALLOW_LIST`][pydatalab.config.ServerConfig.GITHUB_ORG_ALLOW_LIST] with a list of GitHub organizations, given as string IDs (recommended) or names, that users must be a public member of to register an account.
+Private members may not be recognised, for example if the organization restricts access by third-party OAuth applications and has not approved yours.
+Organization names can be changed and then claimed by somebody else, so IDs should be preferred.
 If this value is set to `None`, then any GitHub account will be able to register, and if it is set to an empty list, then no accounts will be able to register.
 You can find the relevant organization IDs using the GitHub API, for example at `https://api.github.com/orgs/<org_name>`.
 
@@ -195,6 +200,7 @@ The Authorized redirect URI in the Google Cloud settings must be set to `<YOUR_A
 
 You can restrict registration to specific email domains using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
 If this is set to `None` or `null`, any user with a Google account can register.
+Otherwise, the Google account's email address must also have been verified by Google.
 
 #### Microsoft OAuth2
 
@@ -205,12 +211,30 @@ The redirect URI in the Azure app settings should be set to `<YOUR_API_URL>/logi
 
 By default, any Microsoft account (work, school, or personal) can be used to register if the application is configured as "Multi-tenant" in Azure.
 
+You can restrict registration to specific email domains using the [`EMAIL_DOMAIN_ALLOW_LIST`][pydatalab.config.ServerConfig.EMAIL_DOMAIN_ALLOW_LIST] setting.
+
+!!! warning "Do not rely on the domain allow list alone for Microsoft accounts"
+    *datalab* currently requires the application to be configured as "Multi-tenant", and the email address provided by Microsoft can be set by the administrators of the user's own Azure tenant, so it does not prove that the user belongs to that domain.
+    If you enable Microsoft login, either leave [`AUTO_ACTIVATE_ACCOUNTS`][pydatalab.config.ServerConfig.AUTO_ACTIVATE_ACCOUNTS] disabled and confirm the identity of each new user before activating their account, or add `"microsoft"` to [`LOGIN_ONLY_AUTH_METHODS`][pydatalab.config.ServerConfig.LOGIN_ONLY_AUTH_METHODS] so that it cannot be used to register new accounts.
+
 #### ORCID OAuth2
 
 For [ORCID](https://orcid.org) integration, each *datalab* instance must currently register for the ORCID developer program and request new credentials for their public API.
 These credentials can then be provided via the `ORCID_OAUTH_CLIENT_ID` and `ORCID_OAUTH_CLIENT_SECRET` environment variables, in the same way as the GitHub settings above.
 
 ## Remote filesystems
+
+!!! danger "Read the security policy before enabling remote filesystems"
+    Remote filesystems give every active user of the deployment indirect use of the *datalab* server's own access to other machines: its mounted volumes, and any SSH key and account it uses to reach instrument computers or file servers.
+    How safe this is depends heavily on the rest of the deployment (who can register and activate accounts, how the server is exposed, how the remote machines and accounts are set up), and it is difficult to lock down completely in software alone.
+
+    Before enabling this feature, read the [security policy](https://github.com/datalab-org/datalab/blob/main/SECURITY.md), in particular the trust model and the operator responsibilities, and make sure that:
+
+    - only trusted users can register and be activated;
+    - each remote filesystem is scoped to the narrowest possible directory, accessed via a dedicated account with read-only access, and an SSH key that grants nothing else.
+    - the deployment is only reachable behind a VPN or an IP allowlist, not from the public internet, to enable defence in depth should an access bug arise.
+
+    If these conditions cannot be met, we recommend not configuring any remote filesystems.
 
 This package allows you to attach files from remote filesystems to samples and other entries.
 These filesystems can be configured in the config file with the [`REMOTE_FILESYSTEMS`][pydatalab.config.ServerConfig.REMOTE_FILESYSTEMS] option.
@@ -220,6 +244,15 @@ Currently, there are two mechanisms for accessing remote files:
 
 1. You can mount the filesystem locally and provide the path in your datalab config file. For example, for Cambridge Chemistry users, you will have to (connect to the ChemNet VPN and) mount the Grey Group backup servers on your local machine, then define these folders in your config.
 2. Access over SSH: alternatively, you can set up passwordless `ssh` access to a machine (e.g., using `citadel` as a proxy jump), and paths on that remote machine can be configured as separate filesystems. The filesystem metadata will be synced periodically, and any files attached in `datalab` will be downloaded and stored locally on the `pydatalab` server (with the file being kept younger than 1 hour old on each access).
+   Files are copied with `scp -s` (i.e., over the SFTP protocol), which requires OpenSSH 8.7 or later on the *datalab* server (the provided Docker images satisfy this) and the SFTP subsystem to be enabled on the remote machine.
+
+Any file inside a configured remote filesystem can be attached to an item by any active user, regardless of who created it, so do not configure a directory that holds data some users should not see.
+
+For locally-mounted filesystems, *datalab* never follows symbolic links below the configured directory (the configured directory itself may be a link): any file whose path contains a link cannot be attached or refreshed.
+This check is not possible for filesystems accessed over SSH, where symbolic links are followed, so a link inside the directory can point at any file that the SSH account can read.
+Anyone who can create links in a remote directory (e.g., users of the instrument computer) can therefore expose other files readable by that account.
+To guard against this, the SSH account should not be able to read anything outside the configured directory, e.g., a dedicated account whose filesystem permissions only grant access to that directory, or one confined to it with `ChrootDirectory` in `sshd_config`.
+Note that *datalab* also runs `tree` and `stat` on the remote machine over SSH (so the account cannot be restricted to SFTP only), and a chrooted account needs a shell and both of these programs inside the chroot.
 
 ## Customisation and branding
 

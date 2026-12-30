@@ -220,6 +220,152 @@ def test_block_permissions(client, admin_client, unauthenticated_client, default
     )
 
     assert read_access_response.status_code == 200
+    # The reader sees the processed result, but it is not saved to the item
+    assert read_access_response.json["new_block_data"]["freeform_comment"] == "User updated comment"
+    stored_blocks = admin_client.get(f"/get-item-data/{sample_id}").json["item_data"]["blocks_obj"]
+    assert stored_blocks[block_id]["freeform_comment"] == "Admin updated comment"
+
+
+def _setup_item_for_block_update(
+    database, admin_client, access, storage, owner_id, reader_id, group_id
+):
+    """Insert an item that `reader_id` can access in the given way, with a
+    single comment block stored in the given form, and return
+    `(item_id, block_id)`.
+
+    """
+    item_id = f"block-update-{access}-{storage}"
+    database.items.delete_many({"item_id": item_id})
+    database.collections.delete_many({"collection_id": f"coll-{item_id}"})
+
+    item = {
+        "item_id": item_id,
+        "refcode": f"test:{item_id}",
+        "type": "samples",
+        "creator_ids": [owner_id],
+        "group_ids": [],
+        "blocks_obj": {},
+        "display_order": [],
+    }
+
+    if access == "group":
+        item["group_ids"] = [group_id]
+    elif access == "collection":
+        collection_id = ObjectId()
+        database.collections.insert_one(
+            {
+                "_id": collection_id,
+                "collection_id": f"coll-{item_id}",
+                "type": "collections",
+                "creator_ids": [reader_id],
+            }
+        )
+        item["relationships"] = [
+            {"type": "collections", "immutable_id": collection_id, "relation": "is_part_of"}
+        ]
+    elif access == "creatorless":
+        item["creator_ids"] = []
+    elif access == "creator":
+        item["creator_ids"] = [owner_id, reader_id]
+    elif access == "inventory_group":
+        item["type"] = "starting_materials"
+        item["group_ids"] = [group_id]
+    elif access == "inventory_ungrouped":
+        item["type"] = "starting_materials"
+    else:
+        raise ValueError(access)
+
+    if storage == "embedded":
+        block_id = f"blk{access}".replace("_", "")
+        item["blocks_obj"][block_id] = {
+            "blocktype": "comment",
+            "block_id": block_id,
+            "item_id": item_id,
+            "freeform_comment": "Original comment",
+        }
+        item["display_order"] = [block_id]
+        database.items.insert_one(item)
+        return item_id, block_id
+
+    # Referenced (separated) blocks are created through the API
+    database.items.insert_one(item)
+    response = admin_client.post(
+        "/add-data-block/", json={"block_type": "comment", "item_id": item_id, "index": 0}
+    )
+    assert response.status_code == 200, response.json
+    block_id = response.json["new_block_obj"]["block_id"]
+    response = admin_client.post(
+        "/update-block/",
+        json={
+            "block_data": {
+                "block_id": block_id,
+                "item_id": item_id,
+                "blocktype": "comment",
+                "freeform_comment": "Original comment",
+            }
+        },
+    )
+    assert response.status_code == 200, response.json
+    from pydatalab.blocks.store import is_block_reference
+
+    assert is_block_reference(database.items.find_one({"item_id": item_id})["blocks_obj"][block_id])
+    return item_id, block_id
+
+
+@pytest.mark.parametrize("storage", ["embedded", "referenced"])
+@pytest.mark.parametrize(
+    "access, should_save",
+    [
+        ("group", False),
+        ("collection", False),
+        ("creatorless", False),
+        ("creator", True),
+        ("inventory_group", True),
+        ("inventory_ungrouped", True),
+    ],
+)
+def test_block_updates_only_saved_with_write_access(
+    access,
+    should_save,
+    storage,
+    app,
+    client,
+    admin_client,
+    database,
+    another_user_id,
+    user_id,
+    group_id,
+):
+    """Users who can read an item (through a group, a collection, or because it has no
+    creators) can process its blocks, but only users with write access (creators, and
+    group members for inventory items) have the result saved to the database.
+
+    """
+    item_id, block_id = _setup_item_for_block_update(
+        database, admin_client, access, storage, another_user_id, user_id, group_id
+    )
+
+    response = client.post(
+        "/update-block/",
+        json={
+            "block_data": {
+                "block_id": block_id,
+                "item_id": item_id,
+                "blocktype": "comment",
+                "freeform_comment": "Reader comment",
+            }
+        },
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["new_block_data"]["freeform_comment"] == "Reader comment"
+
+    with app.test_request_context():
+        from pydatalab.blocks.store import load_blocks_obj
+
+        stored = load_blocks_obj(database.items.find_one({"item_id": item_id}))[block_id]
+
+    expected = "Reader comment" if should_save else "Original comment"
+    assert stored["freeform_comment"] == expected
 
 
 def test_add_block_to_nonexistent_item(admin_client):
@@ -351,11 +497,11 @@ def test_uninstalled_block_types_rejected_when_allow_lists_set(
         return admin_client.post("/save-item/", json={"item_id": item_id, "data": item_data})
 
     # Without any allow list, unknown blocks are still stored as `notsupported`
-    response = save_with_uninstalled_block("unknown-block-no-allow-list")
+    response = save_with_uninstalled_block("unknownblock000")
     assert response.status_code == 200, response.json
 
     monkeypatch.setattr(CONFIG, "BLOCK_TYPE_ALLOW_LIST", ["comment"])
-    response = save_with_uninstalled_block("unknown-block-block-allow-list")
+    response = save_with_uninstalled_block("unknownblock001")
     assert response.status_code == 403
 
     monkeypatch.setattr(CONFIG, "BLOCK_TYPE_ALLOW_LIST", None)
@@ -364,12 +510,12 @@ def test_uninstalled_block_types_rejected_when_allow_lists_set(
         "ITEM_TYPE_ALLOW_LIST",
         [ItemTypeAllowListEntry(type="samples", block_type_allow_list=None)],
     )
-    response = save_with_uninstalled_block("unknown-block-item-allow-list")
+    response = save_with_uninstalled_block("unknownblock002")
     assert response.status_code == 403
 
     # The block accepted before the restriction remains saveable
     item_data = admin_client.get(f"/get-item-data/{item_id}").json["item_data"]
-    assert "unknown-block-no-allow-list" in item_data["blocks_obj"]
+    assert "unknownblock000" in item_data["blocks_obj"]
     response = admin_client.post("/save-item/", json={"item_id": item_id, "data": item_data})
     assert response.status_code == 200, response.json
 
@@ -473,7 +619,7 @@ def test_create_item_ignores_blocks(client, database, batch):
     so that, e.g., Bokeh plots (which can contain JavaScript) only come from block code.
     """
     item_id = f"create-item-ignores-blocks-{batch}"
-    block_id = "generatedblock"
+    block_id = "generatedblock0"
     sample = {
         "item_id": item_id,
         "type": "samples",
@@ -1222,3 +1368,196 @@ def test_large_fake_xrd_data_block_serialization(
     assert response.json["new_block_data"]["bokeh_plot_data"]
 
     gc.collect()
+
+
+INVALID_BLOCK_IDS = [
+    "probe' + (window[\"__datalab_blockid_probe\"]=1337) + '",
+    "probe</script>",
+    "$where",
+    "blocks.evil",
+    "a" * 65,
+]
+
+
+@pytest.mark.parametrize("bad_block_id", INVALID_BLOCK_IDS)
+def test_invalid_block_ids_rejected(admin_client, default_sample_dict, database, bad_block_id):
+    """Block IDs that are not in the expected format must be rejected by every route that
+    accepts them from the client, so that they can never be persisted and later
+    interpolated into generated JavaScript or MongoDB field paths."""
+
+    sample_id = f"test_sample_invalid_block_ids_{INVALID_BLOCK_IDS.index(bad_block_id)}"
+    sample_data = default_sample_dict.copy()
+    sample_data["item_id"] = sample_id
+    response = admin_client.post("/new-sample/", json=sample_data)
+    assert response.status_code == 201
+
+    response = admin_client.post(
+        "/add-data-block/", json={"block_type": "xrd", "item_id": sample_id, "index": 0}
+    )
+    assert response.status_code == 200
+    good_block = response.json["new_block_obj"]
+    good_block_id = good_block["block_id"]
+
+    response = admin_client.get(f"/get-item-data/{sample_id}")
+    assert response.status_code == 200
+    item_data = response.json["item_data"]
+
+    # 1. /save-item/ with a malicious `blocks_obj` key and matching inner `block_id`
+    bad_block = {**good_block, "block_id": bad_block_id}
+    data = {
+        **item_data,
+        "blocks_obj": {**item_data["blocks_obj"], bad_block_id: bad_block},
+        "display_order": [good_block_id],
+    }
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 2. /save-item/ with a valid key but a malicious inner `block_id`
+    data = {
+        **item_data,
+        "blocks_obj": {good_block_id: {**good_block, "block_id": bad_block_id}},
+        "display_order": [good_block_id],
+    }
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 3. /save-item/ with a malicious entry in `display_order`
+    data = {**item_data, "display_order": [good_block_id, bad_block_id]}
+    response = admin_client.post("/save-item/", json={"item_id": sample_id, "data": data})
+    assert response.status_code == 400, response.json
+
+    # 4. /update-block/
+    response = admin_client.post("/update-block/", json={"block_data": bad_block})
+    assert response.status_code == 400, response.json
+
+    # 5. /delete-block/
+    response = admin_client.post(
+        "/delete-block/", json={"item_id": sample_id, "block_id": bad_block_id}
+    )
+    assert response.status_code == 400, response.json
+
+    # Nothing malicious was persisted, and the original block is intact
+    raw_item = database.items.find_one({"item_id": sample_id})
+    assert list(raw_item["blocks_obj"].keys()) == [good_block_id]
+    assert raw_item["display_order"] == [good_block_id]
+    assert database.blocks.count_documents({"block_id": bad_block_id}) == 0
+
+    response = admin_client.post("/delete-sample/", json={"item_id": sample_id})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("bad_block_id", INVALID_BLOCK_IDS)
+def test_invalid_block_ids_rejected_on_item_creation(
+    admin_client, default_sample_dict, bad_block_id
+):
+    sample_data = default_sample_dict.copy()
+    sample_data["item_id"] = (
+        f"test_sample_invalid_block_ids_creation_{INVALID_BLOCK_IDS.index(bad_block_id)}"
+    )
+    sample_data["blocks_obj"] = {bad_block_id: {"block_id": bad_block_id, "blocktype": "comment"}}
+    response = admin_client.post("/new-sample/", json=sample_data)
+    assert response.status_code == 400, response.json
+
+
+@pytest.mark.parametrize(
+    "chosen_id", ["__proto__", "constructor", "my-block", "mermaid-0", "A" * 15]
+)
+def test_new_blocks_must_use_generated_ids(client, database, insert_default_sample, chosen_id):
+    """Blocks that already exist can keep an ID in another format, but new ones cannot use one."""
+    item_id = insert_default_sample.item_id
+    block = {"item_id": item_id, "block_id": chosen_id, "blocktype": "comment"}
+
+    def save():
+        item_data = client.get(f"/get-item-data/{item_id}").json["item_data"]
+        item_data["blocks_obj"] = {chosen_id: block}
+        item_data["display_order"] = [chosen_id]
+        return client.post("/save-item/", json={"item_id": item_id, "data": item_data})
+
+    response = save()
+    assert response.status_code == 400, response.json
+    assert "for new block" in response.json["message"]
+
+    database.items.update_one(
+        {"item_id": item_id},
+        {"$set": {"blocks_obj": {chosen_id: block}, "display_order": [chosen_id]}},
+    )
+    response = save()
+    assert response.status_code == 200, response.json
+
+
+@pytest.mark.parametrize(
+    "block_type,folder,pattern",
+    [("cycle", "echem", "*.mpr"), ("tabular", "csv", "simple.csv")],
+)
+def test_block_cannot_use_files_from_other_items(
+    client, another_client, user_id, files_directory, example_data_dir, block_type, folder, pattern
+):
+    """Blocks run as whoever is viewing the item, so must not be able to read files from other
+    items that the viewer has access to, but that the author of the block may not."""
+    example_files = sorted((example_data_dir / folder).glob(pattern))
+    shared_id, other_id = f"shared-{block_type}", f"not-shared-{block_type}"
+
+    def _upload(cli, item_id, path):
+        with open(path, "rb") as f:
+            response = cli.post(
+                "/upload-file/",
+                buffered=True,
+                content_type="multipart/form-data",
+                data={
+                    "item_id": item_id,
+                    "file": [(f, path.name)],
+                    "type": "application/octet-stream",
+                    "replace_file": "null",
+                    "relativePath": "null",
+                },
+            )
+        assert response.status_code == 201
+        return response.json["file_id"]
+
+    # One user has an item that they have not shared
+    response = client.post("/new-sample/", json={"type": "samples", "item_id": other_id})
+    assert response.status_code == 201
+    other_file_id = _upload(client, other_id, example_files[0])
+
+    # Another user shares an item with them, containing a block that refers to that file
+    response = another_client.post(
+        "/new-sample/",
+        json={
+            "type": "samples",
+            "item_id": shared_id,
+            "creators": [{"immutable_id": str(user_id)}],
+        },
+    )
+    assert response.status_code == 201
+    assert another_client.get(f"/get-item-data/{other_id}").status_code == 404
+    shared_file_id = _upload(another_client, shared_id, example_files[-1])
+
+    response = another_client.post(
+        "/add-data-block/", json={"block_type": block_type, "item_id": shared_id, "index": 0}
+    )
+    assert response.status_code == 200
+    block_data = response.json["new_block_obj"]
+    block_data["file_id"] = other_file_id
+    if block_type == "cycle":
+        block_data["mode"] = "multi"
+        block_data["file_ids"] = [shared_file_id, other_file_id]
+
+    # The block fails for both users, even though the first can read both files
+    for cli in (another_client, client):
+        response = cli.post("/update-block/", json={"block_data": block_data})
+        assert response.status_code == 200
+        web_block = response.json["new_block_data"]
+        assert "could not find file" in web_block["errors"][0]
+        assert not web_block.get("bokeh_plot_data")
+
+    # and nothing derived from the files was left next to the shared file
+    assert len(list((files_directory / shared_file_id).iterdir())) == 1
+
+    # The same block works with a file from its own item
+    block_data["file_id"] = shared_file_id
+    if block_type == "cycle":
+        block_data["file_ids"] = [shared_file_id]
+    response = client.post("/update-block/", json={"block_data": block_data})
+    assert response.status_code == 200
+    assert not response.json["new_block_data"].get("errors")
+    assert response.json["new_block_data"]["bokeh_plot_data"]
