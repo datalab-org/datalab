@@ -8,7 +8,10 @@ import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import bson
+
 from pydatalab import __version__
+from pydatalab.blocks.extensions import BLOCK_EXTENSIONS
 from pydatalab.logger import LOGGER
 from pydatalab.models.blocks import DataBlockResponse
 from pydatalab.models.utils import validate_block_id
@@ -276,6 +279,74 @@ class DataBlock:
 
         return _get_item_file_info(file_id, self.data["item_id"], update_if_live=update_if_live)
 
+    def get_extension_data(self) -> dict[str, Any] | None:
+        """Load the data that this block shares with its [extensions][pydatalab.blocks.extensions.BlockExtension].
+
+        Blocks can override this to save each extension from having to parse the block's files.
+        It is only called if the block has extensions, after the block's plots have been made.
+
+        Returns:
+            A dictionary of data to pass to each extension, or `None` if the block is not ready
+            for its extensions to run, e.g., because it has no files yet.
+
+        """
+        return {}
+
+    def run_extensions(self) -> list[str]:
+        """Run all extensions registered for this block type, storing each result under
+        the extension's name in `self.data["computed"]`.
+
+        A failing extension does not affect the block or its other extensions. Its previous
+        result is removed, as it may no longer match the block's data.
+
+        Returns:
+            Any warnings to show to the user.
+
+        """
+        extensions = BLOCK_EXTENSIONS.get(self.blocktype, [])
+        if not extensions:
+            return []
+
+        messages: list[str] = []
+        names = {extension.name for extension in extensions}
+        previous = self.data.get("computed")
+        computed = {k: v for k, v in (previous or {}).items() if k not in names}
+
+        with warnings.catch_warnings(record=True) as captured_warnings:
+            # Extension code should not fail due to the server's own warning filters
+            warnings.simplefilter("default")
+            try:
+                extension_data = self.get_extension_data()
+            except Exception as e:
+                LOGGER.warning(
+                    "Could not load extension data for %s", self.blocktype, exc_info=True
+                )
+                messages.append(f"Could not load the data needed by extensions: {e}")
+                extension_data = None
+
+            if extension_data is not None:
+                for extension in extensions:
+                    try:
+                        result = extension.compute(self, extension_data)
+                        if result:
+                            # Check now that the result can be stored, as otherwise it would
+                            # prevent the whole block from being saved
+                            bson.encode(result)
+                            computed[extension.name] = result
+                    except Exception as e:
+                        LOGGER.warning(
+                            "Extension %r of block type %r failed",
+                            extension.name,
+                            self.blocktype,
+                            exc_info=True,
+                        )
+                        messages.append(f"Extension {extension.name!r} failed: {e}")
+
+        if computed or previous:
+            self.data["computed"] = computed
+
+        return messages + [str(w.message) for w in captured_warnings]
+
     def to_web(self) -> dict[str, Any]:
         """Returns a JSON serializable dictionary to render the data block on the web."""
         block_errors = []
@@ -315,6 +386,12 @@ class DataBlock:
         # Opportunistically convert the data to a dict if it is already a pydantic model
         if not isinstance(self.data, dict):
             self.data = self.data.dict()
+
+        # Run separately from the plots, so that extensions still run if plotting fails
+        block_warnings.extend(
+            f"{self.__class__.__name__} raised warning: {message}"
+            for message in self.run_extensions()
+        )
 
         # If the last plotting run did not raise any errors or warnings, remove any old ones
         if block_errors:

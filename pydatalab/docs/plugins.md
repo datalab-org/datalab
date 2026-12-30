@@ -5,6 +5,7 @@ particular:
 
 - New data block types, which render interactive views of attached files in item
   detail pages.
+- Block extensions, which add derived results to existing blocks, including those in the core package.
 - Custom item types, which are served through the same generic endpoints as the built-in `samples`, `cells`, `starting_materials` and `equipment` types.
 
 Some self-declared plugins can be found via the [`datalab-plugin` topic on GitHub](https://github.com/topics/datalab-plugin), in lieu of a formal registry at this time.
@@ -15,8 +16,9 @@ Plugins can also be kept private and installed from e.g., a private git reposito
 
 ## What a plugin is
 
-At present, a *datalab* plugin is a Python package that registers one or more [data block](blocks/index.md) classes or item types via a Python entry point.
+At present, a *datalab* plugin is a Python package that registers one or more [data block](blocks/index.md) classes, block extensions or item types via a Python entry point.
 Data blocks ingest a file (or set of files) attached to an item and render an interactive view of the parsed data, e.g. an NMR spectrum, an electrochemistry cycler trace, or an XRD pattern.
+Plugins can also register **block extensions**, which compute extra results for blocks defined elsewhere (see [below](#block-extensions)).
 Plugins (and deployments) can also register **custom item types**, new top-level item models served through the generic item endpoints (see [below](#custom-item-types)).
 Plugins can ship Vue components for their blocks and item types (see [below](#webapp-components)).
 Further plugin types, e.g., ingestion hooks, are planned in the future (see [roadmap.md](roadmap.md)); please reach out if you have a specific use case.
@@ -80,6 +82,56 @@ To revert to the locked core dependencies without any plugins, run:
 ```shell
 uv sync --all-extras --dev
 ```
+
+## Block extensions
+
+!!! warning
+    This feature is new and may change in future releases.
+
+A **block extension** adds derived results to a block type that already exists, such as one of the blocks in the core package.
+Use one when the existing block already reads and plots your data, and you only need to calculate something extra from it, e.g., performance metrics for a particular cycling protocol.
+If you need different plots, file types or settings, write a new block instead.
+
+An extension is a subclass of [`BlockExtension`][pydatalab.blocks.extensions.BlockExtension]:
+
+```python
+from pydatalab.blocks import BlockExtension
+
+
+class MaxVoltage(BlockExtension):
+    name = "max_voltage"
+    blocktype = "cycle"
+    description = "The highest voltage reached by the cell."
+    version = "0.1.0"
+
+    def compute(self, block, data):
+        return {"max_voltage_V": float(data["unfiltered_df"]["Voltage"].max())}
+```
+
+It is registered with an entry point in the `pydatalab.block_extensions` group:
+
+```toml
+# pyproject.toml of the plugin package
+[project.entry-points."pydatalab.block_extensions"]
+max-voltage = "my_plugin.extensions:MaxVoltage"
+```
+
+Extensions run each time the block is processed, after its plots have been made (or have failed).
+Each result is saved in the block under `computed.<name>`, and shown in its own section of the block's metadata panel.
+Results must be small dictionaries that can be stored in MongoDB, so convert any numpy values to Python types first.
+If an extension raises an error, the user sees a warning, and the block and its other extensions carry on as normal.
+
+The contents of `data` depend on the block:
+
+| Block | `data` |
+|---|---|
+| `cycle` | `unfiltered_df`: every column read from the source files; `cycle_summary_df`: the capacities for each cycle, or `None` |
+| All others | Empty |
+
+To share data from another block, override its [`get_extension_data`][pydatalab.blocks.base.DataBlock.get_extension_data] method.
+Extensions of other blocks can still use `block.data`, and read files with [`block.get_block_file`][pydatalab.blocks.base.DataBlock.get_block_file].
+
+The extensions installed for each block type are listed at `/info/blocks`.
 
 ## Custom item types
 

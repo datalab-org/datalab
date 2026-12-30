@@ -178,6 +178,39 @@ def load_block_plugins():
 
 
 load_block_plugins()
+
+
+def load_block_extensions():
+    """Search through any registered entry points at 'pydatalab.block_extensions' and
+    register them as extensions of existing block types.
+
+    Must run after all blocks have been loaded, so that plugins can also extend blocks
+    from other plugins.
+    """
+    from importlib.metadata import entry_points
+
+    from pydatalab.blocks.extensions import register_block_extension
+    from pydatalab.logger import LOGGER
+
+    extensions = []
+    for entry_point in entry_points(group="pydatalab.block_extensions"):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", PydanticDeprecatedSince20)
+            extension = entry_point.load()
+
+        register_block_extension(extension)
+        if extension.blocktype not in BLOCK_TYPES:
+            LOGGER.warning(
+                "Block extension %r extends block type %r, which is not installed",
+                extension.name,
+                extension.blocktype,
+            )
+        extensions.append(extension)
+
+    return extensions
+
+
+load_block_extensions()
 # Run once the registry is complete, so this applies wherever blocks are loaded
 # (app, workers, CLI) without changing the startup order of `create_app`
 warn_for_unknown_block_types()

@@ -393,6 +393,43 @@ class CycleBlock(DataBlock):
 
         return raw_df, cycle_summary_df, bdf_path, first_file_id
 
+    def get_extension_data(self) -> dict[str, Any] | None:
+        """Load the data shared with any [extensions][pydatalab.blocks.extensions.BlockExtension].
+
+        Only covers the block's main file(s), not any comparison files. The dictionary contains:
+
+        - `unfiltered_df`: the full navani DataFrame, including any instrument-specific columns.
+          The source files are parsed again to get this, as the BDF cache drops these columns.
+        - `cycle_summary_df`: the cycle summary as plotted by the block, or `None` if it could
+          not be generated.
+
+        Returns:
+            The dictionary described above, or `None` if the block has no files.
+
+        """
+        file_ids = self.data.get("file_ids")
+        if not file_ids:
+            return None
+
+        # Any live files have already been synced when plotting
+        locations = [
+            Path(self.get_block_file(file_id, update_if_live=False)["location"])
+            for file_id in file_ids
+        ]
+        unfiltered_df = self._parse_echem_files(
+            locations[0], locations if len(locations) > 1 else None
+        )
+
+        cycle_summary_df = None
+        try:
+            _, cycle_summary_df = self.process_raw_echem_df(
+                unfiltered_df.copy(), ec.cycle_summary(unfiltered_df.copy())
+            )
+        except Exception as exc:
+            warnings.warn(f"Cycle summary generation failed with error: {exc}")
+
+        return {"unfiltered_df": unfiltered_df, "cycle_summary_df": cycle_summary_df}
+
     def plot_cycle(self):
         """Plots the electrochemical cycling data from the file ID provided in the request."""
         # Legacy support for when file_id was used
