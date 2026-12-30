@@ -225,8 +225,13 @@ def _quote_ids(ids: list[str], limit: int = 5) -> str:
 def start_collection_export(collection_id: str):
     from pydatalab.permissions import get_default_permissions
 
+    # The export includes every item in the collection, so requires direct access to it, rather
+    # than via another collection, which does not give access to the items
     collection_with_perms = flask_mongo.db.collections.find_one(
-        {"collection_id": collection_id, **get_default_permissions(user_only=False)}
+        {
+            "collection_id": collection_id,
+            **get_default_permissions(user_only=False, inherit_from_collections=False),
+        }
     )
     if not collection_with_perms:
         raise NotFound(
