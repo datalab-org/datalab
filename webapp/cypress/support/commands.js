@@ -408,6 +408,8 @@ Cypress.Commands.add("loginViaTestMagicLink", (email = "test-user@datalab.test")
         `No login token for ${email}; is it in E2E_TEST_USERS in pydatalab/tasks.py?`,
       );
     }
+    // The API asks for confirmation before switching from another user
+    cy.clearAllCookies();
     cy.request({
       method: "GET",
       url: API_URL + `/login/email?token=${token}`,
