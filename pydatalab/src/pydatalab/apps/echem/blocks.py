@@ -14,6 +14,7 @@ from pydatalab.blocks.base import DataBlock
 from pydatalab.logger import LOGGER
 from pydatalab.mongo import flask_mongo
 
+from .models import CycleModel
 from .utils import (
     compute_gpcl_differential,
     filter_df_by_cycle_index,
@@ -30,6 +31,7 @@ class CycleBlock(DataBlock):
     Navani documentation: https://be-smith.github.io/navani/
     """
 
+    block_db_model = CycleModel
     blocktype = "cycle"
     name = "Electrochemical cycling"
     description = """This block can plot data from electrochemical cycling experiments from many different cycler's file formats.

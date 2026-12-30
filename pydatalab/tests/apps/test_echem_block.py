@@ -463,3 +463,21 @@ def test_save_bdf_mixed_type_state_column(tmp_path, state_dtype):
     assert len(cached) == len(raw_df)
     assert BDF_REQUIRED_COLUMNS.issubset(set(cached.columns))
     assert not navani_cols.intersection(cached.columns)
+
+
+def test_bdf_url_ignored_from_web():
+    """The link to the exported file is set by the block, so any sent by a client is dropped
+    and the stored one is kept."""
+    file_url = "/files/6b34fafdf8490675eb4b102d/example.bdf.csv"
+    web_data = {"block_id": "test", "item_id": "test", "blocktype": "cycle"}
+
+    new_block = CycleBlock.from_web({**web_data, "bdf_url": "/logout"})
+    assert "bdf_url" not in new_block.to_db()
+
+    for sent in ({"bdf_url": "/logout"}, {"bdf_url": None}, {}):
+        block = CycleBlock.from_web({**web_data, **sent}, stored_data={"bdf_url": file_url})
+        assert block.to_db()["bdf_url"] == file_url
+
+    # The block itself can still change it
+    block.data["bdf_url"] = "/files/6b34fafdf8490675eb4b102d/other.bdf.csv"
+    assert block.to_db()["bdf_url"].endswith("other.bdf.csv")
