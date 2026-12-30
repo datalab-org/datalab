@@ -96,6 +96,8 @@ def create_collection():
     starting_members = data.pop("starting_members", [])
     # Consumed below to populate `creator_ids`; not a field of `Collection` itself.
     additional_creators = data.pop("additional_creators", None)
+    # Links to other collections share access, so cannot be set here
+    data.pop("relationships", None)
 
     if not current_user.is_authenticated:
         raise Unauthorized("Unable to create new collection without user authentication.")
@@ -220,6 +222,7 @@ def save_collection(collection_id):
         "collection_id",
         "groups",
         "group_ids",
+        "relationships",
     ):
         if k in updated_data:
             del updated_data[k]

@@ -932,3 +932,73 @@ class TestEndToEndExport:
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
         database.tasks.delete_one({"task_id": task_id})
+
+
+def test_collection_export_requires_direct_access(
+    client, another_client, database, group_id, mock_scheduler
+):
+    """Members of a collection's group can export it, but a link from one collection to another
+    is not enough, as it does not give access to the items inside."""
+    for c, collection_id in ((client, "linked_collection"), (another_client, "own_collection")):
+        response = c.put("/collections", json={"data": {"collection_id": collection_id}})
+        assert response.status_code == 201
+
+    response = client.post(
+        "/new-sample/",
+        json={
+            "new_sample_data": {
+                "item_id": "linked_collection_item",
+                "type": "samples",
+                "collections": [{"collection_id": "linked_collection"}],
+            }
+        },
+    )
+    assert response.status_code == 201
+    assert another_client.post("/collections/linked_collection/export").status_code == 404
+
+    # Links can no longer be made via the API, but may already be stored
+    own_collection = database.collections.find_one({"collection_id": "own_collection"})
+    database.collections.update_one(
+        {"collection_id": "linked_collection"},
+        {
+            "$set": {
+                "relationships": [{"type": "collections", "immutable_id": own_collection["_id"]}]
+            }
+        },
+    )
+    assert another_client.get("/get-item-data/linked_collection_item").status_code == 404
+    assert another_client.post("/collections/linked_collection/export").status_code == 404
+    mock_scheduler.add_job.assert_not_called()
+
+    # The owner is unaffected, as are those that the collection is shared with
+    assert client.post("/collections/linked_collection/export").status_code == 202
+    assert client.post("/collections/own_collection/export").status_code == 404
+    database.collections.update_one(
+        {"collection_id": "own_collection"}, {"$set": {"group_ids": [group_id]}}
+    )
+    assert client.post("/collections/own_collection/export").status_code == 202
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+def test_collection_relationships_cannot_be_set(client, database, method):
+    collection_id, target_id = f"new_collection_{method}", f"target_collection_{method}"
+    client.put("/collections", json={"data": {"collection_id": target_id}})
+    target = database.collections.find_one({"collection_id": target_id})
+    links = [{"type": "collections", "immutable_id": str(target["_id"])}]
+
+    data = {"collection_id": collection_id, "title": "First"}
+    if method == "put":
+        data["relationships"] = links
+    response = client.put("/collections", json={"data": data})
+    assert response.status_code == 201
+
+    if method == "patch":
+        response = client.patch(
+            f"/collections/{collection_id}",
+            json={"data": {"title": "Second", "relationships": links}},
+        )
+        assert response.status_code == 200
+
+    stored = database.collections.find_one({"collection_id": collection_id})
+    assert stored["title"] == ("Second" if method == "patch" else "First")
+    assert not stored.get("relationships")
