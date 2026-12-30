@@ -199,7 +199,6 @@ In the future, many admin tasks (e.g., updating user info, allowing/blocking use
 The API writes one log line per request handled (except successful healthchecks), alongside its other application logs.
 By default these are human-readable, coloured lines written to stderr.
 For collection by a log aggregator (e.g., [Grafana Loki](https://grafana.com/oss/loki/) via [Alloy](https://grafana.com/docs/alloy/)), set [`LOG_FORMAT`][pydatalab.config.ServerConfig.LOG_FORMAT] to `"json"` (e.g., with the environment variable `PYDATALAB_LOG_FORMAT=json`) to instead write one JSON object per line to stdout.
-Any [`LOG_FILE`][pydatalab.config.ServerConfig.LOG_FILE] is always written in the plain-text format.
 
 Debug-level logs are disabled by default, as they are voluminous (e.g., the inputs and outputs of many routes) and are rarely needed in production; set [`DEBUG`][pydatalab.config.ServerConfig.DEBUG] to `true` (or `PYDATALAB_DEBUG=true`) to enable them temporarily when troubleshooting.
 Versions of *datalab* before this change enabled `DEBUG` by default, so set `"DEBUG": false` explicitly in the config of older deployments that ship their logs to an aggregator.

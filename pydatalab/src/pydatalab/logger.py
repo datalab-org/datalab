@@ -1,7 +1,6 @@
 import datetime
 import json
 import logging
-import logging.handlers
 import pathlib
 import re
 import sys
@@ -345,17 +344,6 @@ def setup_log(log_name: str = "pydatalab", log_level: int | None = None) -> logg
     werkzeug_logger.setLevel(logging.WARNING)
     werkzeug_logger.handlers = []
     werkzeug_logger.addHandler(stream_handler)
-
-    if CONFIG.LOG_FILE is not None:
-        # A single handler instance shared between both loggers, so that
-        # only one object is ever responsible for rotating the file
-        rotating_file_handler = logging.handlers.RotatingFileHandler(
-            CONFIG.LOG_FILE, maxBytes=1000000, backupCount=100
-        )
-        rotating_file_handler.setFormatter(logging.Formatter(LOG_FORMAT_STRING))
-        rotating_file_handler.addFilter(context_filter)
-        logger.addHandler(rotating_file_handler)
-        werkzeug_logger.addHandler(rotating_file_handler)
 
     if log_level is None:
         log_level = logging.INFO

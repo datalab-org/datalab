@@ -182,18 +182,13 @@ class ServerConfig(BaseSettings):
         description="The path under which to place stored files uploaded to the server.",
     )
 
-    LOG_FILE: str | Path | None = Field(
-        None,
-        description="The path to the log file to use for the server and all associated processes (e.g., invoke tasks)",
-    )
-
     LOG_FORMAT: Literal["pretty", "json"] = Field(
         "pretty",
         description=(
             "The format of the server logs written to the console. "
             "`'pretty'` (default) writes coloured, human-readable lines to stderr; "
             "`'json'` writes one JSON object per line to stdout, for collection by a log "
-            "aggregator (e.g., Grafana Loki). Any `LOG_FILE` is always written in plain text. "
+            "aggregator (e.g., Grafana Loki). "
             "Must be set via the environment (`PYDATALAB_LOG_FORMAT`) or the config file, "
             "as logging is configured when the server first starts."
         ),
@@ -488,20 +483,6 @@ which only applies to file uploads.""",
         from pydatalab.models.utils import construct_location_hierarchy
 
         construct_location_hierarchy(v)
-        return v
-
-    @field_validator("LOG_FILE", mode="before")
-    @classmethod
-    def make_missing_log_directory(cls, v):
-        """Make sure that the log directory exists and is writable."""
-        if v is None:
-            return v
-        try:
-            v = Path(v)
-            v.parent.mkdir(exist_ok=True, parents=True)
-            v.touch(exist_ok=True)
-        except Exception as exc:
-            raise RuntimeError(f"Unable to create log file at {v}") from exc
         return v
 
     def update(self, values: dict):
