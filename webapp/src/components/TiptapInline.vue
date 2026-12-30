@@ -106,7 +106,7 @@ import { Plugin } from "prosemirror-state";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import Image from "@tiptap/extension-image";
-import Link from "@tiptap/extension-link";
+import { SafeLink } from "@/editor/extensions/SafeLink";
 import { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Color } from "@tiptap/extension-color";
@@ -506,7 +506,8 @@ export default {
   mounted() {
     this.editor = new Editor({
       extensions: [
-        StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] } }),
+        // `SafeLink` below replaces the link extension of the starter kit
+        StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: false }),
         Underline,
         Image.configure({
           inline: true,
@@ -615,7 +616,7 @@ export default {
         TextAlign.configure({ types: ["heading", "paragraph"] }),
         Subscript,
         Superscript,
-        Link.configure({
+        SafeLink.configure({
           openOnClick: false,
           HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" },
         }),
