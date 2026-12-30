@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """This module implements functionality for authenticating users
 via OAuth2 providers and JWT, and associating these identities
 with their local accounts.
@@ -825,7 +824,7 @@ def _validate_magic_link_request(email: str, referrer: str) -> None:
     if urlsplit(str(referrer)).netloc.lower() != urlsplit(CONFIG.APP_URL).netloc.lower():
         LOGGER.warning(
             "Magic-link request for %s with referrer %r that does not match APP_URL, from %s (User-Agent %r)",
-            email,
+            mask_email(email),
             referrer,
             request.headers.get("X-Forwarded-For", request.remote_addr),
             request.headers.get("User-Agent"),
