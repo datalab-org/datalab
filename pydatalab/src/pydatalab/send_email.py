@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Send an email using Flask-Mail with the configured SMTP server."""
 
 from flask_mail import Mail, Message

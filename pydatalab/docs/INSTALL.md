@@ -1,5 +1,3 @@
-<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
-
 # Installation
 
 *datalab* is intended to be deployed on a persistent server accessible on the web that can act as a data management platform

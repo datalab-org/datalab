@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Unit tests for the JSON and pretty log formatters in `pydatalab.logger`."""
 
 import io

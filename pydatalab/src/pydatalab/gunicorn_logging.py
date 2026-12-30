@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """A gunicorn logger class that, when `LOG_FORMAT="json"`, writes gunicorn's own
 error log (e.g., boot messages and worker timeouts) through datalab's console
 handler, so that it comes out in the same JSON format as the app's logs.

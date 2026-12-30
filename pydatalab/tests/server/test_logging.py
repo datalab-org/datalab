@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Tests for the per-request access log lines, request IDs and log context
 (user ID, background task fields) as rendered by the JSON log formatter."""
 
