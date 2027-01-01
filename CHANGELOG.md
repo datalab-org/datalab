@@ -8,12 +8,12 @@ recent changes described in the [release notes on GitHub](https://github.com/dat
 
 This release backports fixes and dependency updates from the v0.8.0 series, with no new *datalab* functionality. All deployments still on the 0.7.x series are strongly encouraged to update and rebuild their containers.
 
+Thanks to @Judel777 for responsibly disclosing several of the issues fixed in this release.
+
 When upgrading, please note:
 
 - **Python 3.11 is recommended.** Pillow 13 fixes several vulnerabilities in image processing, but does not support Python 3.10, where Pillow 12 is still installed. The Docker images already use Python 3.11.
 - **Collection IDs must now be unique.** If a database already contains duplicates, the server still starts, but logs an error that lists them. Uniqueness is only enforced by the database once they have been renamed and the server restarted.
-- **SVGs in media blocks are now shown as images**, so text in them can no longer be selected and links in them no longer work.
-- **New blocks created via the API must use IDs in the format that *datalab* generates.** Existing blocks are not affected.
 
 ### What's Changed
 
