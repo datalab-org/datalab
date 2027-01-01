@@ -426,6 +426,21 @@
   resolved "https://registry.yarnpkg.com/@floating-ui/utils/-/utils-0.2.13.tgz#ddb77625ae341489dbb7ec477889fe340974fbbb"
   integrity sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==
 
+"@fontsource-variable/geist@6.0.0":
+  version "6.0.0"
+  resolved "https://registry.yarnpkg.com/@fontsource-variable/geist/-/geist-6.0.0.tgz#d242defc4ca4b848d53fc3652a3cd3e786aaa7b1"
+  integrity sha512-c4kbxQHB3wrKnYqGk1TiaSLDe6UifVRBAEGjAYRHBBqNdTQDjC2CMbC7YWqkvpXh04NjxXfNAV1/8SoQZ0gQQg==
+
+"@fontsource/iosevka-aile@6.0.0":
+  version "6.0.0"
+  resolved "https://registry.yarnpkg.com/@fontsource/iosevka-aile/-/iosevka-aile-6.0.0.tgz#cfe4053303343a5be207650144c1216a0fd06e64"
+  integrity sha512-vqm20UhuQAwiJbmuECi3M7MM1l4+0UwJXIrzmwQLBOvrW5vdmgxg1w2+rcvAYxuCM0Yxj+/VA3G9lu9ZURLjfg==
+
+"@fontsource/iosevka@6.0.0":
+  version "6.0.0"
+  resolved "https://registry.yarnpkg.com/@fontsource/iosevka/-/iosevka-6.0.0.tgz#a756f33a9789427df60d642a6c20cf2d2e2637ea"
+  integrity sha512-KsbdvaI2NIbM3p4KW3XzGvCNPsTh5bkbnD48J+mEc8SJT1N42btvddXEzFqyzwgKxflF0uqXGfCw/VfmjX6+5Q==
+
 "@fortawesome/fontawesome-common-types@^0.2.36":
   version "0.2.36"
   resolved "https://registry.yarnpkg.com/@fortawesome/fontawesome-common-types/-/fontawesome-common-types-0.2.36.tgz#b44e52db3b6b20523e0c57ef8c42d315532cb903"

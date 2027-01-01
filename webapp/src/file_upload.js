@@ -12,6 +12,7 @@ import store from "@/store/index.js";
 import { construct_headers, getApiConfig } from "@/server_fetch_utils.js";
 
 import { API_URL } from "@/resources.js";
+import { isDark } from "@/theme.js";
 // file-upload loaded
 
 /**
@@ -46,6 +47,7 @@ export default async function setupUppy(item_id, trigger_selector, reactive_file
       inline: false,
       trigger: trigger_selector,
       closeAfterFinish: true,
+      theme: isDark.value ? "dark" : "light",
     })
     .use(Webcam, { target: Dashboard })
     .use(XHRUpload, {

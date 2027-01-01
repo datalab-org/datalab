@@ -19,6 +19,13 @@
       "default": "false",
       "examples": ["true"]
     },
+    "DEFAULT_THEME": {
+      "type": "string",
+      "description": "The theme shown to users who have not chosen their own: `light`, `dark`, `auto` (light or dark, following their system) or `classic` (the original look).",
+      "pattern": "^(auto|light|dark|classic)$",
+      "default": "auto",
+      "examples": ["classic"]
+    },
     "EDITABLE_INVENTORY": {
       "type": "string",
       "description": "Whether the UI offers inventory editing to non-admin users. Only `true` (in any case) enables this.",

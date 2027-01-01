@@ -186,6 +186,11 @@ import "vue-select/dist/vue-select.css";
 // import "primevue";
 import PrimeVue from "primevue/config";
 import DatalabPreset from "./primevue-theme-preset.js";
+import { initTheme } from "./theme.js";
+// Must come after the other styles, which it restyles without using more specific selectors
+import "./styles/theme.css";
+
+initTheme();
 
 const app = createApp(App);
 

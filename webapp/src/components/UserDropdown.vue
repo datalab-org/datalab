@@ -29,6 +29,7 @@
       <template #content> Super-user mode: enables read access to all items </template>
     </StyledTooltip>
   </div>
+  <ThemeSwitcher />
   <a
     type="button"
     class="dropdown-item btn login btn-link"
@@ -41,12 +42,14 @@
 <script>
 import NotificationDot from "@/components/NotificationDot.vue";
 import StyledTooltip from "@/components/StyledTooltip.vue";
+import ThemeSwitcher from "@/components/ThemeSwitcher.vue";
 import { API_URL } from "@/resources.js";
 
 export default {
   components: {
     NotificationDot,
     StyledTooltip,
+    ThemeSwitcher,
   },
   props: {
     modelValue: Boolean,
@@ -123,10 +126,10 @@ export default {
 /* Brick red styling for super-user mode toggle when checked */
 .super-user-toggle .custom-control-input:checked ~ .custom-control-label::before {
   background-color: #a52a2a;
-  border-color: #a52a2a;
+  border-color: var(--color-danger, #a52a2a);
 }
 
 .super-user-toggle .custom-control-input:checked ~ .custom-control-label::after {
-  background-color: #fff;
+  background-color: var(--color-surface, #fff);
 }
 </style>

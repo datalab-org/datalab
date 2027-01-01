@@ -86,7 +86,7 @@ const DatalabPreset = definePreset(Aura, {
           width: 110px;
         }
         .p-datatable-mask {
-          color: black;
+          color: var(--color-text, black);
           background: none;
         }
         .p-datatable .v-select .vs__dropdown-menu {
@@ -101,6 +101,6 @@ const DatalabPreset = definePreset(Aura, {
 export default {
   preset: DatalabPreset,
   options: {
-    darkModeSelector: "none",
+    darkModeSelector: '[data-theme="dark"]',
   },
 };
