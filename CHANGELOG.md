@@ -4,6 +4,29 @@
 > Release candidates and other pre-releases are not included in this changelog; there may be more
 recent changes described in the [release notes on GitHub](https://github.com/datalab-org/datalab/releases).
 
+## v0.7.14 (January 2027)
+
+This release backports fixes and dependency updates from the v0.8.0 series, with no new *datalab* functionality. All deployments still on the 0.7.x series are strongly encouraged to update and rebuild their containers.
+
+When upgrading, please note:
+
+- **Python 3.11 is recommended.** Pillow 13 fixes several vulnerabilities in image processing, but does not support Python 3.10, where Pillow 12 is still installed. The Docker images already use Python 3.11.
+- **Collection IDs must now be unique.** If a database already contains duplicates, the server still starts, but logs an error that lists them. Uniqueness is only enforced by the database once they have been renamed and the server restarted.
+- **SVGs in media blocks are now shown as images**, so text in them can no longer be selected and links in them no longer work.
+- **New blocks created via the API must use IDs in the format that *datalab* generates.** Existing blocks are not affected.
+
+### What's Changed
+
+* Backports for v0.7.14 by @ml-evs in https://github.com/datalab-org/datalab/pull/2429, including:
+    * Show SVGs in media blocks as images and harden SVG sanitizer against external refs (https://github.com/datalab-org/datalab/pull/2405)
+    * Tighten up block IDs (https://github.com/datalab-org/datalab/pull/2406)
+    * Encode IDs in API URLs in web app (https://github.com/datalab-org/datalab/pull/2411)
+    * Tidy up login links and the API landing page (https://github.com/datalab-org/datalab/pull/2415)
+    * Enforce collection ID validation in the API (https://github.com/datalab-org/datalab/pull/2427)
+    * Updates to Pillow, prosemirror and other dependencies (https://github.com/datalab-org/datalab/pull/2222, https://github.com/datalab-org/datalab/pull/2240)
+
+**Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.7.13...v0.7.14
+
 ## v0.7.13 (December 2026)
 
 This release backports a large batch of security fixes following independent audits and our own new LLM-driven auditing, with no new *datalab* functionality. All deployments still on the 0.7.x series are strongly encouraged to update to this release, or to [v0.8.0-alpha.6](https://github.com/datalab-org/datalab/releases/tag/v0.8.0-alpha.6), and rebuild their containers.
