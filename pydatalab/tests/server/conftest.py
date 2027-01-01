@@ -167,6 +167,22 @@ def unverified_client(app, unverified_user_api_key):
 
 
 @pytest.fixture(scope="function")
+def ungrouped_client(app, real_mongo_client):
+    """Returns a test client for the API as an active user that is not in any groups."""
+    ungrouped_user_id = ObjectId()
+    api_key = generate_api_key()
+    insert_user(
+        ungrouped_user_id, api_key, "user", real_mongo_client, display_name="Ungrouped User"
+    )
+    yield client_factory(app, api_key)
+
+    test_database = real_mongo_client.get_database(TEST_DATABASE_NAME)
+    test_database.users.delete_one({"_id": ungrouped_user_id})
+    test_database.roles.delete_one({"_id": ungrouped_user_id})
+    test_database.api_keys.delete_many({"user": ungrouped_user_id})
+
+
+@pytest.fixture(scope="function")
 def deactivated_client(app, deactivated_user_api_key):
     """Returns a test client for the API with a deactivated user's credentials."""
     yield client_factory(app, deactivated_user_api_key)

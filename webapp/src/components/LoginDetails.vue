@@ -71,9 +71,13 @@
       </div>
     </div>
   </template>
-  <div v-if="isUnverified" class="container mt-4 mb-0 alert alert-warning text-center">
-    Your account is currently unverified, and you will be unable to make or edit entries. Please
-    contact an administrator.
+  <div
+    v-if="isUnverified"
+    data-testid="unverified-banner"
+    class="container mt-4 mb-0 alert alert-warning text-center"
+  >
+    Your account is waiting to be approved by an administrator. Until then, you will be unable to
+    view, make or edit entries. Once it has been approved, reload this page to continue.
   </div>
 </template>
 
