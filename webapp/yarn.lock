@@ -426,6 +426,21 @@
   resolved "https://registry.yarnpkg.com/@floating-ui/utils/-/utils-0.2.13.tgz#ddb77625ae341489dbb7ec477889fe340974fbbb"
   integrity sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==
 
+"@fontsource/figtree@^5.3.1":
+  version "5.3.1"
+  resolved "https://registry.yarnpkg.com/@fontsource/figtree/-/figtree-5.3.1.tgz#9cb1494c8e5c9dc2890712c0699054888d58cf2b"
+  integrity sha512-gFL+iWf8pq4tHWaeRzPyQlZZF/0hqDOUhkg1y+6pRmVFmOUGn7GqasNFTmlWoiolxzAvEVjUdHD39Qio8zcK8Q==
+
+"@fontsource/libre-barcode-39-text@^5.3.1":
+  version "5.3.1"
+  resolved "https://registry.yarnpkg.com/@fontsource/libre-barcode-39-text/-/libre-barcode-39-text-5.3.1.tgz#44af32e241a39fe67719480ebd058833423bc594"
+  integrity sha512-90dQL7kSTP4xVN1HZZinoBvnnxOh/bwUg4rLDiVqog7g3PdNPXvaXZN427FfCXYXZtmP6wBbWnf5s4ge7vApSA==
+
+"@fontsource/roboto-mono@^5.3.1":
+  version "5.3.1"
+  resolved "https://registry.yarnpkg.com/@fontsource/roboto-mono/-/roboto-mono-5.3.1.tgz#d437210b0d4db6adacd63ec9d7861c4b9e24a496"
+  integrity sha512-yjxz2b7hK2UgC+cL2GTslEH5lQwSiG9kjryGvUek1lySCq/3Z04k4CqDeho0CAEo/v9zGDXK7HFZ/F3tt47HsA==
+
 "@fortawesome/fontawesome-common-types@^0.2.36":
   version "0.2.36"
   resolved "https://registry.yarnpkg.com/@fortawesome/fontawesome-common-types/-/fontawesome-common-types-0.2.36.tgz#b44e52db3b6b20523e0c57ef8c42d315532cb903"

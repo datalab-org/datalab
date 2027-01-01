@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- Keep the item tables alive so that navigating back to one from an item page is instant,
        rather than rebuilding the table for the full list. -->
@@ -35,11 +36,6 @@ export default {
 </script>
 
 <style>
-/* `@import` rules must come first, otherwise they are ignored */
-@import url("https://fonts.googleapis.com/css?family=Figtree");
-@import url("https://fonts.googleapis.com/css?family=Libre+Barcode+39+Text");
-@import url("https://fonts.googleapis.com/css?family=Roboto+Mono");
-
 body {
   margin: 0rem !important; /* for some reason, tinymce sets margin 1rem globally :o */
   font-family: var(--font-primary) !important;

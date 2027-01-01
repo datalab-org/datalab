@@ -1,7 +1,13 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // import BootstrapVue from 'bootstrap-vue';
 
 import "bootstrap/dist/css/bootstrap.css";
 // import 'bootstrap-vue/dist/bootstrap-vue.css'
+
+// Fonts are served with the app, so that browsers do not contact a third party to load them
+import "@fontsource/figtree/400.css";
+import "@fontsource/libre-barcode-39-text/400.css";
+import "@fontsource/roboto-mono/400.css";
 
 import { API_URL } from "@/resources.js";
 import { createApp } from "vue";
