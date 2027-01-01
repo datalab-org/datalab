@@ -242,9 +242,7 @@ def _get_base_permissions(
         # Otherwise: treat admin as normal user (fall through)
 
     if elevate_permissions:
-        LOGGER.warning(
-            "Permissions check with elevated permissions, likely due to access token usage"
-        )
+        LOGGER.info("Permissions check with elevated permissions, likely due to access token usage")
         return {}
 
     no_group_perm = {
