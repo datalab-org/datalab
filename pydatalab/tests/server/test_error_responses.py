@@ -1,11 +1,14 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Tests that failed requests return the standard JSON error body, with a client error
 status code where the request itself was at fault."""
 
 import datetime
 import io
+from unittest.mock import patch
 
 import jwt
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from pydatalab.config import CONFIG
 
@@ -181,3 +184,66 @@ def test_request_body_size_limits(app, client, unauthenticated_client, monkeypat
         "RequestEntityTooLarge",
         "Uploaded file is too large",
     )
+
+
+@pytest.mark.parametrize("padded_id", ["{} ", " {}", "\t{}\n"])
+def test_collection_id_is_unique_after_stripping(client, another_client, database, padded_id):
+    collection_id = f"stripped-collection-{len(padded_id)}-{padded_id.index('{')}"
+    response = client.put("/collections", json={"data": {"collection_id": collection_id}})
+    assert response.status_code == 201
+
+    for c in (client, another_client):
+        _assert_error(
+            c.put(
+                "/collections", json={"data": {"collection_id": padded_id.format(collection_id)}}
+            ),
+            409,
+            "Conflict",
+            "already exists in database",
+        )
+    assert database.collections.count_documents({"collection_id": collection_id}) == 1
+
+
+def test_collection_id_must_be_a_string(client, another_client):
+    response = client.put("/collections", json={"data": {"collection_id": "string-collection"}})
+    assert response.status_code == 201
+
+    for collection_id in (
+        {"id": "string-collection"},
+        ["string-collection"],
+        1,
+        None,
+    ):
+        _assert_error(
+            another_client.put("/collections", json={"data": {"collection_id": collection_id}}),
+            400,
+            "BadRequest",
+            "Unable to create new collection",
+        )
+
+    _assert_error(
+        another_client.put("/collections", json={"data": {"title": "No ID"}}),
+        400,
+        "BadRequest",
+        "Unable to create new collection",
+    )
+
+
+def test_collection_id_is_unique_in_database(client, database):
+    """Two requests that both pass the check for existing IDs cannot both be stored."""
+    response = client.put("/collections", json={"data": {"collection_id": "raced-collection"}})
+    assert response.status_code == 201
+
+    with pytest.raises(DuplicateKeyError):
+        database.collections.insert_one({"collection_id": "raced-collection"})
+
+    with patch("pydatalab.routes.v0_1.collections.flask_mongo") as mock_mongo:
+        mock_mongo.db.collections.find_one.return_value = None
+        mock_mongo.db.collections.insert_one = database.collections.insert_one
+        _assert_error(
+            client.put("/collections", json={"data": {"collection_id": "raced-collection"}}),
+            409,
+            "Conflict",
+            "already exists in database",
+        )
+    assert database.collections.count_documents({"collection_id": "raced-collection"}) == 1
