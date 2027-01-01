@@ -1,11 +1,14 @@
+import io
 import json
 import os
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from pydatalab.models.tasks import ExportTaskSpec, Task, TaskStatus, TaskType
 
@@ -721,3 +724,171 @@ class TestEndToEndExport:
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
         database.tasks.delete_one({"task_id": task_id})
+
+
+@pytest.fixture
+def same_name_collections(client, another_client, database):
+    """Two collections with the same `collection_id`, as may exist in databases from before the
+    unique index was added. The first belongs to `another_client` and the second to `client`, and
+    each contains one of its owner's items."""
+    from pydatalab.mongo import create_default_indices
+
+    collection_id = "same_name_collection"
+    index_name = "unique collection ID"
+    if index_name in database.collections.index_information():
+        database.collections.drop_index(index_name)
+
+    for c, name in ((another_client, "theirs"), (client, "mine")):
+        temporary_id = f"{collection_id}_{name}"
+        response = c.put("/collections", json={"data": {"collection_id": temporary_id}})
+        assert response.status_code == 201
+        response = c.post(
+            "/new-sample/",
+            json={
+                "new_sample_data": {
+                    "item_id": f"same_name_item_{name}",
+                    "type": "samples",
+                    "collections": [{"collection_id": temporary_id}],
+                }
+            },
+        )
+        assert response.status_code == 201
+
+    for name in ("theirs", "mine"):
+        database.collections.update_one(
+            {"collection_id": f"{collection_id}_{name}"}, {"$set": {"collection_id": collection_id}}
+        )
+
+    yield collection_id
+
+    database.items.delete_many(
+        {"item_id": {"$in": ["same_name_item_theirs", "same_name_item_mine"]}}
+    )
+    database.collections.delete_many({"collection_id": collection_id})
+    create_default_indices()
+
+
+def test_collection_export_uses_the_collection_that_was_checked(
+    client, another_client, database, mock_scheduler, same_name_collections
+):
+    """The background job must export the collection that the user's access was checked for, even
+    if there is another with the same name."""
+    for c, name in ((client, "mine"), (another_client, "theirs")):
+        mock_scheduler.add_job.reset_mock()
+        response = c.post(f"/collections/{same_name_collections}/export")
+        assert response.status_code == 202
+        job = mock_scheduler.add_job.call_args.kwargs
+        job["func"](*job["args"])
+
+        task = database.tasks.find_one({"task_id": response.json["task_id"]})
+        assert task["status"] == TaskStatus.READY
+
+        response = c.get(f"/exports/{task['task_id']}/download")
+        assert response.status_code == 200
+        assert f"{same_name_collections}.eln.zip" in response.headers["Content-Disposition"]
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            names = archive.namelist()
+        os.remove(task["spec"]["file_path"])
+
+        exported = {n for n in ("mine", "theirs") if any(f"same_name_item_{n}" in p for p in names)}
+        assert exported == {name}
+
+
+def test_startup_with_same_name_collections(database, same_name_collections, caplog):
+    """Existing duplicates must not stop the server from starting, but should be reported."""
+    from pydatalab.mongo import create_default_indices
+
+    create_default_indices()
+    assert "unique collection ID" not in database.collections.index_information()
+    assert "unique task ID" in database.tasks.index_information()
+    assert same_name_collections in caplog.text
+
+
+def test_saving_a_collection_leaves_others_with_the_same_name(
+    client, another_client, database, same_name_collections
+):
+    """Saving must update the collection that the user's access was checked for, and never its
+    creators or groups."""
+    query = {"collection_id": same_name_collections}
+    theirs, mine = database.collections.find(query).sort("_id", 1)
+
+    response = client.patch(
+        f"/collections/{same_name_collections}", json={"data": {"title": "New title"}}
+    )
+    assert response.status_code == 200
+
+    assert database.collections.find_one({"_id": theirs["_id"]}) == theirs
+    saved = database.collections.find_one({"_id": mine["_id"]})
+    assert saved["title"] == "New title"
+    assert saved["creator_ids"] == mine["creator_ids"]
+    assert client.get("/get-item-data/same_name_item_theirs").status_code == 404
+
+
+def _assert_error(response, status_code: int, title: str, message: str = ""):
+    assert response.status_code == status_code, response.get_data(as_text=True)
+    assert response.json["status"] == "error"
+    assert message in response.json["message"]
+
+
+@pytest.mark.parametrize("padded_id", ["{} ", " {}", "\t{}\n"])
+def test_collection_id_is_unique_after_stripping(client, another_client, database, padded_id):
+    collection_id = f"stripped-collection-{len(padded_id)}-{padded_id.index('{')}"
+    response = client.put("/collections", json={"data": {"collection_id": collection_id}})
+    assert response.status_code == 201
+
+    for c in (client, another_client):
+        _assert_error(
+            c.put(
+                "/collections", json={"data": {"collection_id": padded_id.format(collection_id)}}
+            ),
+            409,
+            "Conflict",
+            "already exists in database",
+        )
+    assert database.collections.count_documents({"collection_id": collection_id}) == 1
+
+
+def test_collection_id_must_be_a_string(client, another_client):
+    response = client.put("/collections", json={"data": {"collection_id": "string-collection"}})
+    assert response.status_code == 201
+
+    for collection_id in (
+        {"$regex": "^string-coll"},
+        {"$regex": "^no-such-coll"},
+        {"$ne": None},
+        ["string-collection"],
+        None,
+    ):
+        _assert_error(
+            another_client.put("/collections", json={"data": {"collection_id": collection_id}}),
+            400,
+            "BadRequest",
+            "Unable to create new collection",
+        )
+
+    _assert_error(
+        another_client.put("/collections", json={"data": {"title": "No ID"}}),
+        400,
+        "BadRequest",
+        "Unable to create new collection",
+    )
+
+
+def test_collection_id_is_unique_in_database(client, database):
+    """Two requests that both pass the check for existing IDs cannot both be stored."""
+    response = client.put("/collections", json={"data": {"collection_id": "raced-collection"}})
+    assert response.status_code == 201
+
+    with pytest.raises(DuplicateKeyError):
+        database.collections.insert_one({"collection_id": "raced-collection"})
+
+    with patch("pydatalab.routes.v0_1.collections.flask_mongo") as mock_mongo:
+        mock_mongo.db.collections.find_one.return_value = None
+        mock_mongo.db.collections.insert_one = database.collections.insert_one
+        _assert_error(
+            client.put("/collections", json={"data": {"collection_id": "raced-collection"}}),
+            409,
+            "Conflict",
+            "already exists in database",
+        )
+    assert database.collections.count_documents({"collection_id": "raced-collection"}) == 1
