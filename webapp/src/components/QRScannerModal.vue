@@ -51,7 +51,7 @@
                   icon="spinner"
                   class="fa-spin pb-10"
                   fixed-width
-                  style="color: gray"
+                  style="color: var(--color-text-secondary, gray)"
                   size="2x"
                 />
               </div>

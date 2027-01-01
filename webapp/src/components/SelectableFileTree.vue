@@ -149,18 +149,18 @@ export default {
 .selected-entry {
   padding: 0.75rem 0.75rem;
   margin-bottom: 1rem;
-  border: solid 1px lightgrey;
-  border-radius: 0.2rem;
+  border: solid 1px var(--color-border, lightgrey);
+  border-radius: var(--radius, 0.2rem);
 }
 
 .selected-info-name {
   font-weight: 600;
-  color: #676767;
+  color: var(--color-text-secondary, #676767);
   font-variant: small-caps;
 }
 .selected-size {
   font-family: "Andalé Mono", monospace;
-  color: #777;
+  color: var(--color-text-secondary, #777);
 }
 
 .selected-file {
@@ -178,16 +178,16 @@ export default {
 .selected-relpath {
   font-family: "Andalé Mono", monospace;
   font-style: italic;
-  color: #555;
+  color: var(--color-text-secondary, #555);
 }
 
 .selected-toplevel {
   font-family: "Andalé Mono", monospace;
   font-weight: 400;
   /*font-style: italic;*/
-  color: teal;
-  border: solid 1px teal;
+  color: var(--color-accent, teal);
+  border: solid 1px var(--color-accent, teal);
   padding: 0.1rem 0.25rem;
-  border-radius: 0.2rem;
+  border-radius: var(--radius, 0.2rem);
 }
 </style>

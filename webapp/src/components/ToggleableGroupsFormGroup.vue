@@ -139,6 +139,6 @@ export default {
 
 <style scoped>
 #edit-icon {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 </style>

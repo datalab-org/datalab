@@ -57,6 +57,7 @@ export default {
 <style scoped>
 .badge {
   color: black;
+  background-color: var(--color-barcode-background, transparent);
   text-align: center;
   vertical-align: middle;
 }

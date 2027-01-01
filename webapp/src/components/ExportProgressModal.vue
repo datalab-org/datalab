@@ -187,7 +187,7 @@ export default {
   overflow-y: auto;
   background-color: #1e1e1e;
   color: #d4d4d4;
-  border-radius: 5px;
+  border-radius: var(--radius, 5px);
   padding: 0.75rem 1rem;
   font-family: var(--bs-font-monospace, monospace);
   font-size: 0.85rem;

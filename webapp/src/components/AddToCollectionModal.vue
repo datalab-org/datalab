@@ -96,9 +96,9 @@ export default {
 .dynamic-input {
   display: flex;
   flex-wrap: wrap;
-  border: 1px solid #ced4da;
+  border: 1px solid var(--color-border, #ced4da);
   padding: 0.375rem 0.75rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
   max-width: 100%;
   box-sizing: border-box;
   gap: 0.2em;

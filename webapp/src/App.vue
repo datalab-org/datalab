@@ -35,7 +35,8 @@ export default {
 </script>
 
 <style>
-/* `@import` rules must come first, otherwise they are ignored */
+/* `@import` rules must come first, otherwise they are ignored.
+   These are for the classic theme: those of the others are bundled (see `styles/theme.css`) */
 @import url("https://fonts.googleapis.com/css?family=Figtree");
 @import url("https://fonts.googleapis.com/css?family=Libre+Barcode+39+Text");
 @import url("https://fonts.googleapis.com/css?family=Roboto+Mono");
@@ -59,7 +60,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /*text-align: center;*/
-  color: #2c3e50;
+  color: var(--color-text, #2c3e50);
 }
 
 #nav {
@@ -69,7 +70,7 @@ body {
 
 #nav a {
   color: #444;
-  border-radius: 5px;
+  border-radius: var(--radius, 5px);
   padding: 5px;
 }
 
@@ -81,7 +82,7 @@ body {
 
 /*for form errors*/
 .red-border {
-  border-color: red;
+  border-color: var(--color-danger, red);
 }
 
 /*recover btn-default from bootstrap 3*/
@@ -115,7 +116,7 @@ body {
   margin-bottom: 1.25rem;
   border: 1px solid #e9ecef;
   border-left-width: 0.25rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
 }
 .callout-info {
   border-left-color: #5bc0de;

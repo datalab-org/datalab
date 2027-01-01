@@ -417,8 +417,8 @@ export default {
 .file-list {
   height: 150px; /* Or adjust as needed */
   overflow-y: auto;
-  border: 1px solid #ced4da; /* Bootstrap-like border */
-  border-radius: 0.25rem; /* Bootstrap-like border radius */
+  border: 1px solid var(--color-border, #ced4da); /* Bootstrap-like border */
+  border-radius: var(--radius, 0.25rem); /* Bootstrap-like border radius */
 }
 
 .list-group-item {
@@ -428,14 +428,14 @@ export default {
 }
 .list-group-item.disabled {
   cursor: not-allowed;
-  background-color: #e9ecef;
-  color: #6c757d;
+  background-color: var(--color-surface-alt, #e9ecef);
+  color: var(--color-text-secondary, #6c757d);
 }
 .list-group-item.active {
   /* Style for selected item (using Bootstrap's active class) */
-  color: #fff;
-  background-color: #007bff;
-  border-color: #007bff;
+  color: var(--color-on-brand, #fff);
+  background-color: var(--color-brand, #007bff);
+  border-color: var(--color-accent, #007bff);
 }
 
 .action-buttons,
@@ -455,11 +455,11 @@ export default {
 .list-group-item:focus {
   outline: 2px solid #007bff;
   outline-offset: -1px;
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem var(--color-focus, rgba(0, 123, 255, 0.25));
 }
 .live-indicator {
   font-size: 0.8em;
-  color: #28a745; /* Green color for live indicator */
+  color: var(--color-success, #28a745); /* Green color for live indicator */
   font-weight: normal;
 }
 </style>

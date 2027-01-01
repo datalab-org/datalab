@@ -290,24 +290,24 @@ export default {
   padding-bottom: 1rem;
 }
 .plugin-card {
-  border: 1px solid #dee2e6;
-  border-radius: 0.375rem;
+  border: 1px solid var(--color-border, #dee2e6);
+  border-radius: var(--radius, 0.375rem);
   transition:
     box-shadow 0.15s ease,
     border-color 0.15s ease;
 }
 .plugin-card:hover {
-  border-color: #adb5bd;
+  border-color: var(--color-border, #adb5bd);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
 }
 .plugin-card-header {
   font-size: 1rem;
   font-weight: 600;
-  color: #495057;
+  color: var(--color-text, #495057);
   padding: 0.65rem 1rem;
-  background-color: #f8f9fa;
-  border-bottom: 1px solid #dee2e6;
-  border-radius: 0.375rem 0.375rem 0 0;
+  background-color: var(--color-surface-alt, #f8f9fa);
+  border-bottom: 1px solid var(--color-border, #dee2e6);
+  border-radius: var(--radius, 0.375rem 0.375rem 0 0);
 }
 .plugin-card-body {
   padding: 1rem;
@@ -317,7 +317,7 @@ export default {
 .ref-display {
   display: flex;
   align-items: center;
-  background-color: #f8f9fa;
+  background-color: var(--color-surface-alt, #f8f9fa);
   flex: 1;
 }
 </style>

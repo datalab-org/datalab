@@ -136,16 +136,16 @@ export default {
   max-height: 300px;
   overflow-y: auto;
   padding: 1rem;
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
-  border-radius: 0.25rem;
+  background-color: var(--color-surface-alt, #f8f9fa);
+  border: 1px solid var(--color-border, #dee2e6);
+  border-radius: var(--radius, 0.25rem);
 }
 
 .user-item {
   padding: 0.5rem;
-  background-color: white;
-  border-radius: 0.25rem;
-  border: 1px solid #e9ecef;
+  background-color: var(--color-surface, white);
+  border-radius: var(--radius, 0.25rem);
+  border: 1px solid var(--color-border, #e9ecef);
 }
 
 .role-select {

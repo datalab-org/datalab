@@ -172,24 +172,32 @@ export default {
   font-size: 1.2rem;
   line-height: 1;
   letter-spacing: 0.15em;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   pointer-events: none;
 }
 
 .contents-more-below {
   bottom: 0;
   padding: 0.25rem 0 0.1rem;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.9) 55%);
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--color-surface, rgba(255, 255, 255, 0.9)) 55%
+  );
 }
 
 .contents-more-above {
   top: 0;
   padding: 0.1rem 0 0.25rem;
-  background: linear-gradient(to top, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.9) 55%);
+  background: linear-gradient(
+    to top,
+    transparent,
+    var(--color-surface, rgba(255, 255, 255, 0.9)) 55%
+  );
 }
 
 .contents-blocktitle {
-  color: #004175;
+  color: var(--color-accent, #004175);
 }
 
 #contents-ol {
@@ -202,13 +210,13 @@ export default {
   z-index: 2;
   top: 2rem;
   left: 0px;
-  background: #fff;
+  background: var(--color-surface, #fff);
   border-width: 1px;
-  border-color: lightgrey;
+  border-color: var(--color-border, lightgrey);
   border-style: solid;
   padding: 0.5rem;
   margin-top: 3rem;
-  border-radius: 0px 5px 5px 0px;
+  border-radius: var(--radius, 0px 5px 5px 0px);
   transition: transform 0.35s ease;
 }
 
@@ -241,12 +249,12 @@ export default {
   z-index: 1;
   top: 2rem;
   left: 0px;
-  background: #fff;
+  background: var(--color-surface, #fff);
   padding: 1rem 1rem;
   margin-top: 3rem;
-  border-radius: 0px 5px 5px 0px;
+  border-radius: var(--radius, 0px 5px 5px 0px);
   border-width: 1px;
-  border-color: lightgrey;
+  border-color: var(--color-border, lightgrey);
   border-style: solid;
 }
 
@@ -270,12 +278,12 @@ export default {
   padding: 6px 8px 6px 16px;
   text-decoration: none;
   font-size: 25px;
-  color: #2196f3;
+  color: var(--color-accent, #2196f3);
   display: block;
 }
 
 .sidenav a:hover {
-  color: #064579;
+  color: var(--color-accent-hover, #064579);
 }
 </style>
 

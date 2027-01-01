@@ -52,9 +52,9 @@ export default {
 }
 
 .info-card {
-  background: #f8f9fa;
-  border: 1px solid #e9ecef;
-  border-radius: 6px;
+  background: var(--color-surface-alt, #f8f9fa);
+  border: 1px solid var(--color-border, #e9ecef);
+  border-radius: var(--radius, 6px);
   padding: 12px;
   text-align: center;
 }
@@ -63,13 +63,13 @@ export default {
   font-size: 0.75em;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   margin-bottom: 4px;
   font-weight: 600;
 }
 
 .info-value code {
   font-size: 0.85em;
-  color: #212529;
+  color: var(--color-text, #212529);
 }
 </style>

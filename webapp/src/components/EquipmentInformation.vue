@@ -163,7 +163,7 @@ export default {
 <style scoped>
 label {
   font-weight: 500;
-  color: #298651;
+  color: var(--color-success, #298651);
 }
 .badge {
   font-size: 1em;

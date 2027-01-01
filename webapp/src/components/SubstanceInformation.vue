@@ -349,7 +349,7 @@ export default {
 /* View mode */
 .substance-card {
   border: 1px solid var(--color-border, #dee2e6);
-  border-radius: 0.375rem;
+  border-radius: var(--radius, 0.375rem);
   padding: 1rem 1.25rem;
   background-color: var(--color-surface, #fff);
   cursor: pointer;
@@ -483,7 +483,7 @@ export default {
 /* Edit mode */
 .substance-edit-form {
   border: 1px solid var(--color-border, #dee2e6);
-  border-radius: 0.375rem;
+  border-radius: var(--radius, 0.375rem);
   padding: 1rem;
   background-color: var(--color-surface, #fff);
 }

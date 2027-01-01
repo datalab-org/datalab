@@ -859,17 +859,17 @@ export default {
 <style scoped>
 .tiptap-editor-wrapper {
   border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
   margin: 10px;
   transition: border-color 0.2s;
 }
 
 .tiptap-editor-wrapper:hover {
-  border: 1px solid #ccc;
+  border: 1px solid var(--color-border, #ccc);
 }
 
 .tiptap-editor-wrapper.editor-focused {
-  border: 1px solid #ccc;
+  border: 1px solid var(--color-border, #ccc);
 }
 
 :deep(.ProseMirror) {
@@ -880,7 +880,7 @@ export default {
 :deep(.ProseMirror p.is-editor-empty:first-child::before) {
   content: attr(data-placeholder);
   float: left;
-  color: rgba(34, 47, 62, 0.7);
+  color: var(--color-text-secondary, rgba(34, 47, 62, 0.7));
   pointer-events: none;
   height: 0;
 }
@@ -893,21 +893,21 @@ export default {
 
 :deep(.ProseMirror table td),
 :deep(.ProseMirror table th) {
-  border: 1px solid #dee2e6;
+  border: 1px solid var(--color-border, #dee2e6);
   text-align: center;
 }
 
 :deep(.ProseMirror code) {
-  background-color: #e9ecef;
+  background-color: var(--color-surface-alt, #e9ecef);
   padding: 2px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius, 3px);
   font-family: monospace;
 }
 
 :deep(.ProseMirror pre) {
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
-  border-radius: 4px;
+  background-color: var(--color-surface-alt, #f8f9fa);
+  border: 1px solid var(--color-border, #dee2e6);
+  border-radius: var(--radius, 4px);
   padding: 12px;
   overflow-x: auto;
 }
@@ -918,10 +918,10 @@ export default {
 }
 
 :deep(.ProseMirror blockquote) {
-  border-left: 3px solid #dee2e6;
+  border-left: 3px solid var(--color-border, #dee2e6);
   padding-left: 1rem;
   margin-left: 0;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 :deep(.ProseMirror mark) {
@@ -941,9 +941,9 @@ export default {
   width: 10px;
   height: 10px;
   margin: -5px;
-  background-color: #fff;
-  border: 1px solid #007bff;
-  border-radius: 2px;
+  background-color: var(--color-surface, #fff);
+  border: 1px solid var(--color-accent, #007bff);
+  border-radius: var(--radius, 2px);
   opacity: 0;
 }
 

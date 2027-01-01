@@ -236,9 +236,9 @@ export default {
    stays white to keep them legible against it. */
 .metadata-viewer {
   padding: 0.75rem 1rem;
-  background-color: #fff;
-  border: 1px solid #e9ecef;
-  border-radius: 0.35rem;
+  background-color: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e9ecef);
+  border-radius: var(--radius, 0.35rem);
 }
 
 .metadata-header {
@@ -248,12 +248,12 @@ export default {
   gap: 0.5rem;
   padding-bottom: 0.5rem;
   margin-bottom: 0.75rem;
-  border-bottom: 1px solid #f1f3f5;
+  border-bottom: 1px solid var(--color-border, #f1f3f5);
 }
 
 .metadata-title {
   font-weight: 600;
-  color: #454545;
+  color: var(--color-text, #454545);
 }
 
 .copy-button {
@@ -280,14 +280,14 @@ export default {
 .computed-section-title {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #454545;
+  color: var(--color-text, #454545);
   margin: 0.25rem 0 0.4rem;
 }
 
 .metadata-list dt {
   font-size: 0.8rem;
   font-weight: 500;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   margin-top: 0.6rem;
 }
 
@@ -304,11 +304,11 @@ export default {
 
 .value-details summary {
   cursor: pointer;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .value-details summary:hover {
-  color: cornflowerblue;
+  color: var(--color-accent, cornflowerblue);
 }
 
 .value-json {
@@ -317,8 +317,8 @@ export default {
   max-height: 16rem;
   overflow: auto;
   font-size: 0.78rem;
-  background-color: #f8f9fa;
-  border: 1px solid #e9ecef;
-  border-radius: 0.25rem;
+  background-color: var(--color-surface-alt, #f8f9fa);
+  border: 1px solid var(--color-border, #e9ecef);
+  border-radius: var(--radius, 0.25rem);
 }
 </style>

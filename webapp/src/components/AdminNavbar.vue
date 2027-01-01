@@ -46,7 +46,7 @@ export default {
 .sidebar {
   padding: 1em;
   margin: 0.5em;
-  border-right: 1px solid lightgray;
+  border-right: 1px solid var(--color-border, lightgray);
   cursor: pointer;
 }
 

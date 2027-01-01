@@ -359,10 +359,10 @@ export default {
 }
 
 .shareable-link {
-  border: 1px solid #dee2e6;
-  border-radius: 0.25rem;
+  border: 1px solid var(--color-border, #dee2e6);
+  border-radius: var(--radius, 0.25rem);
   padding: 0.375rem 0.75rem;
-  background-color: #f8f9fa;
+  background-color: var(--color-surface-alt, #f8f9fa);
   width: 85%;
   margin-left: auto;
   margin-right: auto;

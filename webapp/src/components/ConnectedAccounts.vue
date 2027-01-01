@@ -157,12 +157,12 @@ export default {
 .identity-chip-static,
 .identity-chip-static:hover {
   cursor: default;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   background-color: transparent;
 }
 
 .identity-chip-primary.identity-chip-static,
 .identity-chip-primary.identity-chip-static:hover {
-  color: #007bff;
+  color: var(--color-accent, #007bff);
 }
 </style>

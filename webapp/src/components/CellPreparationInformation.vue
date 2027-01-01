@@ -119,7 +119,7 @@ export default {
 }
 
 .subheading {
-  color: darkslategrey;
+  color: var(--color-text, darkslategrey);
   font-size: small;
   font-weight: 600;
   text-transform: uppercase;

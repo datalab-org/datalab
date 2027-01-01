@@ -212,7 +212,7 @@ export default {
 }
 .location-display--readonly {
   cursor: default;
-  background-color: #e9ecef;
+  background-color: var(--color-surface-alt, #e9ecef);
 }
 .placeholder-text {
   font-style: italic;
@@ -237,7 +237,7 @@ export default {
   transform: translateY(-50%);
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--color-text-secondary, #94a3b8);
   padding: 0;
   font-size: 0.7rem;
   cursor: pointer;
@@ -245,12 +245,12 @@ export default {
   line-height: 1;
 }
 .remove-btn:hover {
-  color: #dc3545;
+  color: var(--color-danger, #dc3545);
 }
 .add-btn {
   background: none;
   border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 4px;
+  border-radius: var(--radius, 4px);
   color: var(--color-text-secondary, #64748b);
   padding: 0 10px;
   font-size: 1rem;

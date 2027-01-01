@@ -71,12 +71,12 @@ export default {
 
 <style scoped>
 #edit-icon {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 .manage-tags-link {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 .manage-tags-link:hover {
-  color: #0b6093;
+  color: var(--color-accent, #0b6093);
 }
 </style>

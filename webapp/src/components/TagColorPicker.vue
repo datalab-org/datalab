@@ -81,7 +81,7 @@ export default {
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.25));
   padding: 0;
   cursor: pointer;
 }
@@ -99,7 +99,7 @@ export default {
   width: 2.2rem;
   height: 1.6rem;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.25));
   background: none;
   cursor: pointer;
 }

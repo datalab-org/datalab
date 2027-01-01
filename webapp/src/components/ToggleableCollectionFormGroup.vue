@@ -88,7 +88,7 @@ export default {
 }
 
 #edit-icon {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 .text-heavy {

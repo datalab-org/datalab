@@ -133,7 +133,7 @@
       <div
         v-if="showOverlay"
         class="position-absolute w-100 h-100 top-0 start-0 d-flex justify-content-center align-items-center"
-        style="background-color: rgba(255, 255, 255, 0.7); z-index: 100"
+        style="background-color: var(--color-overlay, rgba(255, 255, 255, 0.7)); z-index: 100"
         data-testid="loading-overlay"
       >
         <div class="card p-3 shadow-sm">
@@ -444,19 +444,19 @@ ul {
 
 .blocktype-label {
   font-style: italic;
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 .collapsible {
-  background-color: #eee;
-  color: #444;
+  background-color: var(--color-surface-alt, #eee);
+  color: var(--color-text, #444);
   /*cursor: pointer;*/
   /*padding: 6px;*/
   width: 100%;
-  border: 1px solid #ccc;
+  border: 1px solid var(--color-border, #ccc);
   text-align: left;
   outline: none;
-  border-radius: 3px;
+  border-radius: var(--radius, 3px);
 }
 
 .block-title {
@@ -467,14 +467,14 @@ ul {
 
 /* Add a background color to the button if it is clicked on (add the .active class with JS), and when you move the mouse over it (hover) */
 /*.active, .collapsible:hover {
-  background-color: #ccc;
+  background-color: var(--color-surface-alt, #ccc);
 }*/
 
 /* Style the collapsible content. */
 .datablock-content {
-  background-color: white;
+  background-color: var(--color-surface, white);
   /*border: 1px solid #ccc;*/
-  border-radius: 3px;
+  border-radius: var(--radius, 3px);
   max-height: 0px;
   padding: 0px 18px;
   overflow: hidden;
@@ -493,12 +493,12 @@ ul {
   font-size: large;
   margin-left: 10px;
   margin-right: 10px;
-  color: #004175;
+  color: var(--color-accent, #004175);
   transition: all 0.4s;
 }
 
 .collapse-arrow:hover {
-  color: #7ca7ca;
+  color: var(--color-accent-hover, #7ca7ca);
 }
 
 /* expanded is on the parent (the header) */
@@ -511,11 +511,11 @@ ul {
 .metadata-toggle {
   cursor: pointer;
   font-size: 0.85rem;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .metadata-toggle:hover {
-  color: #004175;
+  color: var(--color-accent, #004175);
 }
 
 .collapse-arrow-sm {
@@ -529,14 +529,14 @@ ul {
 
 .block-header-icon {
   font-size: large;
-  color: #004175;
+  color: var(--color-accent, #004175);
   /*margin-left: auto;*/
   margin-right: 10px;
   cursor: pointer;
 }
 
 .block-header-icon:hover {
-  color: #7ca7ca;
+  color: var(--color-accent-hover, #7ca7ca);
 }
 
 .spin {

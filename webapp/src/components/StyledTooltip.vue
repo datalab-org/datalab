@@ -180,14 +180,14 @@ export default {
 
 .styled-tooltip {
   z-index: 9999;
-  border: 1px solid grey;
+  border: 1px solid var(--color-border-strong, grey);
   width: auto;
   max-width: 40rem;
-  background: #333;
-  box-shadow: 0 0 10px cornflowerblue;
+  background: var(--color-tooltip, #333);
+  box-shadow: var(--shadow-popup, 0 0 10px cornflowerblue);
   color: white;
   padding: 1em;
-  border-radius: 4px;
+  border-radius: var(--radius, 4px);
   white-space: pre-wrap;
   display: none;
   font-size: 1.125rem;

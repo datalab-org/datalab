@@ -75,13 +75,13 @@ export default {
 
 .avatar {
   border-radius: 50%;
-  border: 2px solid grey;
+  border: 2px solid var(--color-border-strong, grey);
   opacity: 1;
   cursor: pointer;
 }
 .avatar:hover {
-  border: 2px solid black;
+  border: 2px solid var(--color-border-strong, black);
   transition: border 0.25s ease;
-  box-shadow: 0 0 5px 0 skyblue;
+  box-shadow: var(--shadow-hover, 0 0 5px 0 skyblue);
 }
 </style>

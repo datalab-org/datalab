@@ -158,7 +158,7 @@ export default {
   font-weight: 500;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .block-control select {
@@ -179,12 +179,12 @@ export default {
   font-weight: 500;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .summary-value {
   margin-top: 0.15rem;
-  color: #212529;
+  color: var(--color-text, #212529);
 }
 
 .summary-value-lg {
@@ -200,11 +200,11 @@ export default {
 }
 
 .attribute-label {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 th {
-  color: #454545;
+  color: var(--color-text, #454545);
   font-weight: 500;
 }
 </style>

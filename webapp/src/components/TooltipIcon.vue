@@ -33,6 +33,6 @@ export default {
 }
 
 .info-icon:hover {
-  color: cornflowerblue;
+  color: var(--color-accent, cornflowerblue);
 }
 </style>

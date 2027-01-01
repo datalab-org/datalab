@@ -134,7 +134,7 @@ export default {
   font-weight: 500;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .file-select-dropdown {
@@ -145,6 +145,6 @@ export default {
 .live-badge {
   margin-top: 0.15rem;
   font-size: 0.8rem;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 </style>

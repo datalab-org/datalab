@@ -16,7 +16,7 @@ export default {
 
 <style scoped>
 .table-group-id {
-  border: 2px solid #ccc;
+  border: 2px solid var(--color-border, #ccc);
   font-family: var(--font-monospace);
 }
 </style>

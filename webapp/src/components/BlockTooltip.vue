@@ -79,7 +79,7 @@ export default {
 <style scoped>
 .block-version {
   font-size: 0.85em;
-  color: #aaa;
+  color: var(--color-text-secondary, #aaa);
   font-style: italic;
   margin-bottom: 0.5em;
 }

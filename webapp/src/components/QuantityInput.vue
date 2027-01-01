@@ -141,7 +141,7 @@ export default {
 <style scoped>
 .unit-select {
   border-left: 0;
-  border-radius: 0 0.25rem 0.25rem 0;
+  border-radius: var(--radius, 0 0.25rem 0.25rem 0);
   width: auto;
   min-width: 4.5rem;
 }

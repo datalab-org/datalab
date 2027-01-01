@@ -644,7 +644,7 @@ export default {
 }
 
 #automatic-batch-id-label {
-  color: #555;
+  color: var(--color-text-secondary, #555);
 }
 
 .slide-content-left-leave-active,
@@ -673,12 +673,12 @@ export default {
 
 .close {
   margin-top: 0.2em;
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 .blue-label {
   font-weight: 600;
-  color: #0b6093;
+  color: var(--color-accent, #0b6093);
 }
 
 #start-counting-label {
@@ -692,11 +692,11 @@ export default {
 }
 
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 
@@ -705,7 +705,7 @@ export default {
 }
 
 .collapse-arrow:hover {
-  color: #7ca7ca;
+  color: var(--color-accent-hover, #7ca7ca);
 }
 
 .expanded {
@@ -715,16 +715,16 @@ export default {
 }
 
 .item-id-link {
-  color: #0b6093;
+  color: var(--color-accent, #0b6093);
   font-weight: 600;
 }
 
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 

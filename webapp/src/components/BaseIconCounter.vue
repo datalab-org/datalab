@@ -68,7 +68,7 @@ export default {
 }
 
 .icon {
-  color: #333;
+  color: var(--color-text, #333);
 }
 .counter {
   align-items: center;
@@ -82,7 +82,7 @@ export default {
 }
 
 .counter:hover {
-  border: 2px solid #000000;
+  border: 2px solid var(--color-border-strong, #000000);
 }
 
 .counter-badge {
@@ -91,7 +91,7 @@ export default {
   height: 16px;
   margin-left: 4px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius, 9px);
   background-color: #ff4757;
   color: white;
   font-size: 12px;

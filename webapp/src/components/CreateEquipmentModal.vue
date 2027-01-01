@@ -212,11 +212,11 @@ export default {
 
 <style scoped>
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 

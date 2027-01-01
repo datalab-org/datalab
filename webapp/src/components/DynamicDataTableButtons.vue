@@ -3,7 +3,11 @@
     <div
       v-if="isDeletingItems"
       class="position-fixed d-flex justify-content-center align-items-center"
-      style="background-color: rgba(255, 255, 255, 0.7); z-index: 1050; inset: 0"
+      style="
+        background-color: var(--color-overlay, rgba(255, 255, 255, 0.7));
+        z-index: 1050;
+        inset: 0;
+      "
     >
       <div class="card p-3 shadow-sm">
         <div class="text-center">
@@ -1186,7 +1190,7 @@ export default {
   padding: 0.375rem 0.75rem;
   font-size: 1rem;
   line-height: 1.5;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
   width: 100%;
 }
 

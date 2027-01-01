@@ -84,7 +84,7 @@ export default {
 }
 .tag-badge--clickable:hover {
   /* Match the creators-column avatar hover affordance (UserBubble.vue). */
-  border-color: black;
-  box-shadow: 0 0 5px 0 skyblue;
+  border-color: var(--color-border-strong, black);
+  box-shadow: var(--shadow-hover, 0 0 5px 0 skyblue);
 }
 </style>

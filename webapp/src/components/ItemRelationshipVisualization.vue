@@ -4,7 +4,7 @@
     <div
       v-if="isLoading"
       class="position-absolute w-100 h-100 top-0 start-0 d-flex justify-content-center align-items-center"
-      style="background-color: rgba(255, 255, 255, 0.7); z-index: 100"
+      style="background-color: var(--color-overlay, rgba(255, 255, 255, 0.7)); z-index: 100"
     >
       <div class="card p-3 shadow-sm">
         <div class="text-center">

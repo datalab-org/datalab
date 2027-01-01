@@ -152,13 +152,13 @@ curl -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\
 
 <style scoped>
 .api-key-help-toggle {
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   text-decoration: none;
 }
 
 .api-key-help-toggle:hover,
 .api-key-help-toggle:focus {
-  color: #0056b3;
+  color: var(--color-accent, #0056b3);
   text-decoration: none;
 }
 
@@ -167,12 +167,12 @@ curl -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\
 }
 
 .api-key-help-card {
-  background-color: #faf8f5;
-  border-color: #ebe3d2;
+  background-color: var(--color-surface-alt, #faf8f5);
+  border-color: var(--color-border, #ebe3d2);
 }
 
 .api-key-help-card .nav-tabs {
-  border-bottom-color: #ebe3d2;
+  border-bottom-color: var(--color-border, #ebe3d2);
 }
 
 .api-key-help-card .nav-tabs .nav-link {
@@ -180,8 +180,8 @@ curl -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\
 }
 
 .api-key-help-card .nav-tabs .nav-link.active {
-  background-color: #faf8f5;
-  border-color: #ebe3d2 #ebe3d2 #faf8f5;
+  background-color: var(--color-surface-alt, #faf8f5);
+  border-color: var(--color-border, #ebe3d2) var(--color-border, #ebe3d2) #faf8f5;
 }
 
 .api-key-help-code-wrapper {
@@ -189,9 +189,9 @@ curl -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\
 }
 
 .api-key-help-code {
-  background-color: #f4efe3;
-  border: 1px solid #e3d9c4;
-  border-radius: 0.25rem;
+  background-color: var(--color-surface-alt, #f4efe3);
+  border: 1px solid var(--color-border, #e3d9c4);
+  border-radius: var(--radius, 0.25rem);
   padding: 0.5rem 2.75rem 0.5rem 0.5rem;
   margin-bottom: 0;
   white-space: pre;
@@ -202,6 +202,6 @@ curl -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\
   position: absolute;
   top: 0.35rem;
   right: 0.35rem;
-  background-color: white;
+  background-color: var(--color-surface, white);
 }
 </style>

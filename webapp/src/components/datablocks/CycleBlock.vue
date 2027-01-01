@@ -534,7 +534,7 @@ export default {
 
 <style scoped>
 #list-of-cycles {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 #cycles-input {
@@ -554,7 +554,7 @@ export default {
 }
 
 .btn-default:hover {
-  background-color: #eee;
+  background-color: var(--color-surface-alt, #eee);
 }
 
 .slider span {
@@ -576,6 +576,6 @@ export default {
 }
 
 .info-icon:hover {
-  color: cornflowerblue;
+  color: var(--color-accent, cornflowerblue);
 }
 </style>

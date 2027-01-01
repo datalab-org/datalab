@@ -97,15 +97,15 @@ export default {
 
 <style scoped>
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 .form-success {
-  color: dodgerblue;
+  color: var(--color-accent, dodgerblue);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 .modal-enclosure :deep(.modal-content) {

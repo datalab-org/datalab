@@ -61,19 +61,19 @@ export default {
 .group-bubble {
   position: relative;
   border-radius: 50%;
-  border: 2px solid grey;
-  background-color: #f8f9fa;
+  border: 2px solid var(--color-border-strong, grey);
+  background-color: var(--color-surface-alt, #f8f9fa);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .group-bubble:hover {
-  border: 2px solid black;
+  border: 2px solid var(--color-border-strong, black);
   transition: border 0.25s ease;
-  box-shadow: 0 0 5px 0 skyblue;
+  box-shadow: var(--shadow-hover, 0 0 5px 0 skyblue);
 }
 
 .counter-badge {
@@ -82,7 +82,7 @@ export default {
   right: -4px;
   width: 14px;
   height: 14px;
-  border-radius: 7px;
+  border-radius: var(--radius, 7px);
   background-color: #6c757d;
   color: white;
   font-size: 9px;

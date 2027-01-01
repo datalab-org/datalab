@@ -200,7 +200,7 @@ td {
 .add-row-button {
   position: absolute;
   font-size: regular;
-  color: #bbb;
+  color: var(--color-text-secondary, #bbb);
   float: right;
   transform: translateY(-50%);
   transition: transform 0.4s ease;
