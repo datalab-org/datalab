@@ -83,6 +83,22 @@ describe("TiptapInline - TinyMCE HTML Compatibility", () => {
       .and("contain.text", "this link");
   });
 
+  it("removes classes from links", () => {
+    cy.mount(TiptapInline, {
+      props: {
+        modelValue: `<p><a class="fixed-top w-100 vh-100 d-block" href="https://example.com">link</a></p>`,
+      },
+      global: {
+        plugins: [store],
+      },
+    });
+
+    cy.get(".ProseMirror a")
+      .should("have.attr", "href", "https://example.com")
+      .and("have.attr", "target", "_blank")
+      .and("not.have.attr", "class");
+  });
+
   it("renders images from TinyMCE HTML", () => {
     const tinyMCEHtml = `<p><img src="https://example.com/image.png" alt="Test image" /></p>`;
 

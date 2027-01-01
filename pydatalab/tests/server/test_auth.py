@@ -276,7 +276,10 @@ def test_magic_link_for_new_email_does_not_attach_to_current_user(
 
     with app.extensions["mail"].record_messages():
         response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+        assert response.status_code == 200
+        assert not database.users.find_one({"identities.identifier": email})
+        response = session_client.post(f"/login/email?token={token}")
+    assert response.status_code == 303
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     new_user = database.users.find_one({"identities.identifier": email})
@@ -288,8 +291,8 @@ def test_magic_link_for_new_email_does_not_attach_to_current_user(
 
 
 def test_magic_link_switches_logged_in_user(session_client, app, database, user_id):
-    """Following a login link for another user's email while logged in should log in
-    as that user, without modifying either account."""
+    """Following a login link for another user's email while logged in should ask for
+    confirmation, then log in as that user, without modifying either account."""
     email = "existing-identity@datalab-org.io"
     other_user_id = ObjectId()
     database.users.insert_one(
@@ -306,7 +309,31 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
         token = _generate_and_store_token(email, intent="login")
 
     response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+    assert response.status_code == 200
+    assert email in response.text
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    with session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user_id)
+
+    # Other sites cannot confirm on behalf of the user
+    response = session_client.post(
+        f"/login/email?token={token}", headers={"Origin": "https://other.example.org"}
+    )
+    assert response.status_code == 403
+    with session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user_id)
+
+    # As sent by the form on the confirmation page
+    response = session_client.post(
+        f"/login/email?token={token}",
+        headers={
+            "Origin": "http://localhost",
+            "Referer": f"http://localhost/login/email?token={token}",
+            "Sec-Fetch-Dest": "document",
+        },
+    )
+    assert response.status_code == 303
+    assert "token" not in response.headers["Location"]
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     assert database.users.count_documents({"identities.identifier": email}) == 1
@@ -328,6 +355,21 @@ def test_magic_link_must_be_opened_as_page(session_client, app, user_id, destina
     assert response.status_code == 403
     with session_client.session_transaction() as sess:
         assert sess["_user_id"] == str(user_id)
+
+
+@pytest.mark.parametrize("destination", ["image", "iframe", "empty", "script"])
+def test_logout_must_be_opened_as_page(session_client, user_id, destination):
+    """Pages must not be able to log the user out, as login links only ask for confirmation
+    from users that are logged in."""
+    response = session_client.get("/logout", headers={"Sec-Fetch-Dest": destination})
+    assert response.status_code == 403
+    with session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user_id)
+
+    response = session_client.get("/logout", headers={"Sec-Fetch-Dest": "document"})
+    assert response.status_code == 302
+    with session_client.session_transaction() as sess:
+        assert "_user_id" not in sess
 
 
 def test_magic_link_opened_as_page(unauthenticated_session_client, app, database, user_id):
@@ -354,6 +396,10 @@ def test_magic_link_opened_as_page(unauthenticated_session_client, app, database
         assert response.status_code == 307
         with unauthenticated_session_client.session_transaction() as sess:
             assert sess["_user_id"] == str(user_id)
+
+        # No confirmation is needed to log in to the same account again
+        response = unauthenticated_session_client.get(f"/login/email?token={token}")
+        assert response.status_code == 307
     finally:
         database.users.update_one(
             {"_id": user_id}, {"$pull": {"identities": {"identifier": email}}}

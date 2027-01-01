@@ -26,7 +26,7 @@ from pydatalab.feature_flags import (
     check_feature_flags,
 )
 from pydatalab.logger import LOGGER, request_id_var
-from pydatalab.login import LOGIN_MANAGER
+from pydatalab.login import LOGIN_MANAGER, require_opened_as_page
 from pydatalab.send_email import MAIL
 from pydatalab.utils import BSONProvider
 
@@ -342,6 +342,7 @@ def create_app(
     @app.route(f"{CONFIG.ROOT_PATH}logout")
     def logout():
         """Logs out the local user from the current session."""
+        require_opened_as_page("The logout link must be opened directly in the browser.")
         logout_user()
         # Don't leave a long-lived session cookie behind after a "remember me" session
         session.permanent = False

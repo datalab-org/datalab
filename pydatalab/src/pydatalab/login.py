@@ -6,15 +6,16 @@ for retrieving the authenticated user for a session and their identities.
 from hashlib import sha512
 
 from bson import ObjectId
-from flask import g
+from flask import g, request
 from flask_login import LoginManager, UserMixin
+from werkzeug.exceptions import Forbidden
 
 from pydatalab.models import Person
 from pydatalab.models.people import AccountStatus, Group, Identity, IdentityType
 from pydatalab.models.utils import UserRole
 from pydatalab.mongo import flask_mongo
 
-__all__ = ("LOGIN_MANAGER",)
+__all__ = ("LOGIN_MANAGER", "require_opened_as_page")
 
 
 class LoginUser(UserMixin):
@@ -161,6 +162,23 @@ def get_by_api_key(key: str):
     if legacy_user:
         return get_by_id(str(legacy_user["_id"]))
     return None
+
+
+def require_opened_as_page(message: str) -> None:
+    """Check that the current request opens a page, rather than being made by another page
+    (e.g., as the source of an image), for `GET` endpoints that change who is logged in.
+
+    Browsers that do not send the `Sec-Fetch-Dest` header are let through.
+
+    Parameters:
+        message: The error message to return if the check fails.
+
+    Raises:
+        Forbidden: if the request was made by another page.
+
+    """
+    if request.headers.get("Sec-Fetch-Dest", "document") != "document":
+        raise Forbidden(message)
 
 
 LOGIN_MANAGER: LoginManager = LoginManager()

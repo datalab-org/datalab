@@ -17,6 +17,7 @@ from flask import Blueprint, Response, g, jsonify, redirect, request, session
 from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized, oauth_before_login
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
+from markupsafe import escape
 from pymongo.errors import DuplicateKeyError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Unauthorized
 
@@ -24,7 +25,7 @@ from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
 from pydatalab.feature_flags import FEATURE_FLAGS
 from pydatalab.logger import LOGGER, mask_email, mask_emails_in_text
-from pydatalab.login import get_by_id
+from pydatalab.login import get_by_id, require_opened_as_page
 from pydatalab.models.people import AccountStatus, Identity, IdentityType, Person
 from pydatalab.mongo import flask_mongo, insert_pydantic_model_fork_safe
 from pydatalab.permissions import ApiKey, authenticate, exclude_api_key
@@ -1093,7 +1094,37 @@ def _verify_contact_email(email: str, user_id: str | None) -> None:
     current_user.refresh()
 
 
-@EMAIL_BLUEPRINT.route("/email")
+def _confirm_switch_user_page(email: str) -> tuple[str, dict[str, str]]:
+    """Returns a page (and its headers) that asks the current user whether to sign in as the
+    owner of `email` instead. The form is submitted to the URL of the login link itself.
+
+    """
+    stay_url = CONFIG.APP_URL or CONFIG.ROOT_PATH or "/"
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Switch account?</title></head>
+<body style="font-family: sans-serif; max-width: 40em; margin: 4em auto; padding: 0 1em">
+<h2>Switch account?</h2>
+<p>You are signed in as <strong>{escape(current_user.display_name or "another user")}</strong>.
+This link will sign you out, and sign you in as <strong>{escape(email)}</strong>.</p>
+<p>If you did not request this link, stay signed in to your current account.</p>
+<p><a href="{escape(stay_url)}">Stay signed in</a></p>
+<form method="post">
+<p><button type="submit">Switch to {escape(email)}</button></p>
+</form>
+</body>
+</html>
+"""
+    headers = {
+        "Content-Security-Policy": (
+            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+        ),
+        "Cache-Control": "no-store",
+    }
+    return html, headers
+
+
+@EMAIL_BLUEPRINT.route("/email", methods=["GET", "POST"])
 def email_logged_in():
     """Endpoint for handling magic link authentication.
 
@@ -1101,16 +1132,15 @@ def email_logged_in():
     - If found, checks if the user with the decoded email exists in the user
     collection.
     - If not found, make the user account and verify their email address,
+    - If another user is already logged in, ask them to confirm the switch first; the
+    confirmation page repeats the request as a `POST`.
     - Authenticate the user for this session.
 
     """
     if CONFIG.DISABLE_MAGIC_LINK_AUTH:
         raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
 
-    # The link must be opened as a page by the user, rather than loaded by another page (e.g., as
-    # the source of an image). Browsers that do not send this header are let through.
-    if request.headers.get("Sec-Fetch-Dest", "document") != "document":
-        raise Forbidden("Login links must be opened directly in the browser.")
+    require_opened_as_page("Login links must be opened directly in the browser.")
 
     args = request.args
     token = args.get("token")
@@ -1156,6 +1186,13 @@ def email_logged_in():
         if CONFIG.APP_URL:
             return redirect(CONFIG.APP_URL, 307)
         return _redirect_to_referer()
+
+    # Anyone can share a link that logs in to their own account, so never switch accounts
+    # without asking. Cross-origin `POST` requests are rejected for the whole app.
+    if current_user.is_authenticated and request.method != "POST":
+        link_user = find_user_with_identity(email, IdentityType.EMAIL, verified_only=True)
+        if link_user is None or str(link_user.immutable_id) != current_user.id:
+            return _confirm_switch_user_page(email)
 
     # A magic link always logs in as the owner of the email; log out any current user
     # so that the email is never attached to their account as a new identity
@@ -1206,6 +1243,9 @@ def email_logged_in():
         verified_only=True,
     )
 
+    if request.method == "POST":
+        # The next page must be loaded with `GET`, and the referer is the confirmation page
+        return redirect(CONFIG.APP_URL or CONFIG.ROOT_PATH or "/", 303)
     if CONFIG.APP_URL:
         return redirect(CONFIG.APP_URL, 307)
     return _redirect_to_referer()
