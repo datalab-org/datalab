@@ -2,6 +2,7 @@ import datetime
 import inspect
 import os
 import pathlib
+import re
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -217,8 +218,10 @@ def create_app(
 
     @app.before_request
     def assign_request_id():
-        """Tag the current context with a short ID for log correlation."""
-        request_id_var.set(uuid4().hex[:8])
+        """Tag the current context with an ID for log correlation, reusing a valid
+        `X-Request-ID` header set by a reverse proxy (e.g., nginx's `$request_id`)."""
+        incoming = request.headers.get(REQUEST_ID_HEADER, "")
+        request_id_var.set(incoming if VALID_REQUEST_ID_RE.fullmatch(incoming) else uuid4().hex)
         g.start_time = time.perf_counter()
 
     @app.before_request
@@ -236,7 +239,19 @@ def create_app(
 
     @app.after_request
     def log_request(response):
-        """Write a single access log line per request handled."""
+        """Write a single access log line per request handled (except successful
+        healthchecks), and echo the request ID back in the `X-Request-ID` header."""
+        request_id = request_id_var.get()
+        if request_id:
+            response.headers[REQUEST_ID_HEADER] = request_id
+
+        if (
+            request.blueprint is not None
+            and request.blueprint.rsplit("/", 1)[-1] == "healthcheck"
+            and response.status_code < 400
+        ):
+            return response
+
         duration_ms = 1000 * (time.perf_counter() - g.start_time)
 
         # Attribute the line to the route that handled the request, rather than to this hook
@@ -254,9 +269,24 @@ def create_app(
             request.path,
             response.status_code,
             duration_ms,
-            extra={"source_override": source},
+            extra={
+                "source_override": source,
+                "kind": "access",
+                "method": request.method,
+                "path": request.path,
+                "route": _route_name(request.endpoint),
+                "status": response.status_code,
+                "duration_ms": round(duration_ms, 3),
+                "bytes": None if response.is_streamed else response.calculate_content_length(),
+                "client_ip": _client_ip(),
+            },
         )
         return response
+
+    @app.teardown_request
+    def clear_request_id(_exc):
+        """Stop the request ID leaking onto lines logged after the request, by the same thread."""
+        request_id_var.set(None)
 
     # Registered after `assign_request_id` so that rejected requests are still logged
     @app.before_request
@@ -406,6 +436,32 @@ def create_app(
         return html, headers
 
     return app
+
+
+REQUEST_ID_HEADER = "X-Request-ID"
+"""Header used to receive a request ID from a reverse proxy, and to return it to the client."""
+
+VALID_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{8,64}")
+"""Incoming request IDs are only reused if they match this pattern; otherwise a new one is generated."""
+
+
+def _route_name(endpoint: str | None) -> str | None:
+    """Return the Flask endpoint without the API version prefix under which the
+    blueprint was registered (e.g., `v0.1/items.get_item_by_id` -> `items.get_item_by_id`),
+    so that the same route has the same name whichever prefix was used."""
+    if endpoint is None:
+        return None
+    return endpoint.rsplit("/", 1)[-1]
+
+
+def _client_ip() -> str | None:
+    """Return the client IP as seen by the closest proxy: the last entry of
+    `X-Forwarded-For` if present (as appended by a single nginx hop), otherwise
+    the address of the direct peer."""
+    forwarded_for = request.headers.get("X-Forwarded-For", "")
+    if forwarded_for.strip():
+        return forwarded_for.split(",")[-1].strip() or request.remote_addr
+    return request.remote_addr
 
 
 def register_endpoints(app: Flask):
