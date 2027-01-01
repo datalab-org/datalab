@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="container">
     <label class="mr-2">Files</label>
@@ -139,7 +140,7 @@ export default {
 }
 
 .filelink {
-  color: #004175;
+  color: var(--color-accent, #004175);
   font-family: var(--font-monospace);
 }
 
@@ -152,7 +153,7 @@ export default {
 .upload-icon,
 .remote-upload-icon {
   margin-left: 0rem;
-  color: #888;
+  color: var(--color-text-secondary, #888);
   font-size: small;
 }
 
@@ -166,7 +167,7 @@ export default {
 }
 
 .delete-file-button:hover {
-  color: #dc3545;
+  color: var(--color-danger, #dc3545);
   cursor: pointer;
 }
 
@@ -177,12 +178,12 @@ export default {
 
 .last-updated-text {
   font-size: 0.8em;
-  color: #888;
+  color: var(--color-text-secondary, #888);
   font-style: italic;
   vertical-align: middle;
 }
 .file-size {
-  color: #888;
+  color: var(--color-text-secondary, #888);
   font-size: 0.8em;
   margin-left: 0.25rem;
 }
@@ -191,11 +192,11 @@ export default {
   font-family: var(--font-monospace);
   font-weight: 400;
   /*font-style: italic;*/
-  color: teal;
-  border: solid 1px teal;
+  color: var(--color-accent, teal);
+  border: solid 1px var(--color-accent, teal);
   padding: 0.1rem 0.25rem;
   margin-left: 0.5rem;
-  border-radius: 0.2rem;
+  border-radius: var(--radius, 0.2rem);
   font-size: 0.8em;
 }
 </style>

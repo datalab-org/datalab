@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="substance-information" ref="outerdiv" class="data-block" data-testid="substance-block">
     <div
@@ -349,7 +350,7 @@ export default {
 /* View mode */
 .substance-card {
   border: 1px solid var(--color-border, #dee2e6);
-  border-radius: 0.375rem;
+  border-radius: var(--radius, 0.375rem);
   padding: 1rem 1.25rem;
   background-color: var(--color-surface, #fff);
   cursor: pointer;
@@ -483,7 +484,7 @@ export default {
 /* Edit mode */
 .substance-edit-form {
   border: 1px solid var(--color-border, #dee2e6);
-  border-radius: 0.375rem;
+  border-radius: var(--radius, 0.375rem);
   padding: 1rem;
   background-color: var(--color-surface, #fff);
 }

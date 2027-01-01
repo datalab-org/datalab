@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div ref="root" :class="rootClass" :title="disabled ? disabledTitle : null">
     <button
@@ -174,7 +175,7 @@ export default {
 
 .dropdown-header {
   font-weight: 600;
-  color: #495057;
+  color: var(--color-text, #495057);
   font-size: 0.875rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;

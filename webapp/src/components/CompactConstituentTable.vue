@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <table style="width: 600px" class="table table-sm borderless">
     <colgroup>
@@ -200,7 +201,7 @@ td {
 .add-row-button {
   position: absolute;
   font-size: regular;
-  color: #bbb;
+  color: var(--color-text-secondary, #bbb);
   float: right;
   transform: translateY(-50%);
   transition: transform 0.4s ease;

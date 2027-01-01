@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span
     v-if="dotOnly"
@@ -65,7 +66,7 @@ export default {
 }
 
 .dot.badge-success {
-  border-color: #28a745;
+  border-color: var(--color-success, #28a745);
   background-color: transparent !important;
   box-shadow:
     0 0 2px #28a745,
@@ -74,7 +75,7 @@ export default {
 }
 
 .dot.badge-danger {
-  border-color: #dc3545;
+  border-color: var(--color-danger, #dc3545);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -85,7 +86,7 @@ export default {
 }
 
 .dot.badge-warning {
-  border-color: #ffc107;
+  border-color: var(--color-warning, #ffc107);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -96,7 +97,7 @@ export default {
 }
 
 .dot.badge-primary {
-  border-color: #007bff;
+  border-color: var(--color-accent, #007bff);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -107,7 +108,7 @@ export default {
 }
 
 .dot.badge-secondary {
-  border-color: #6c757d;
+  border-color: var(--color-border-strong, #6c757d);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -118,7 +119,7 @@ export default {
 }
 
 .dot.badge-info {
-  border-color: #17a2b8;
+  border-color: var(--color-info, #17a2b8);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -129,7 +130,7 @@ export default {
 }
 
 .dot.badge-dark {
-  border-color: #343a40;
+  border-color: var(--color-border-strong, #343a40);
   background: repeating-linear-gradient(
     45deg,
     transparent,

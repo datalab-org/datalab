@@ -1,0 +1,875 @@
+/* This file was edited with the assistance of an AI model and requires human review from the contributor. */
+
+/* The light and dark themes, in the style of the documentation (`pydatalab/docs/css/reference.css`):
+   Geist for text, Iosevka for headings and code, square black outlines and block shadows, and
+   the colours of the logo (orange #c9552b, green #1d9e75, purple #7f77dd).
+
+   These apply when `theme.js` sets `data-theme` on the root element. The classic theme leaves it
+   unset, so nothing in this file affects it. There are two parts:
+
+   1. `--color-*` and similar variables. Components use them with their classic value as the
+      fallback, i.e., `color: var(--color-text, #212529)`. Use these rather than a bare colour in
+      new components, as it will not adapt to the dark theme.
+   2. Rules for Bootstrap and the other libraries, which do not use variables. Those that replace
+      an existing rule are inside `:where()`, which adds no specificity, so that the rules in the
+      `custom/override.css` of a deployment take precedence just as they do in the classic theme. */
+
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist/wght-italic.css";
+@import "@fontsource/iosevka/400.css";
+@import "@fontsource/iosevka/600.css";
+@import "@fontsource/iosevka-aile/500.css";
+@import "@fontsource/iosevka-aile/600.css";
+
+/* 1. Variables */
+
+:root[data-theme] {
+  --font-primary: var(--custom-font-family, "Geist Variable"), "Geist Variable", sans-serif;
+  --font-heading: var(--custom-font-family, "Iosevka Aile"), "Iosevka Aile", sans-serif;
+  --font-monospace: "Iosevka", monospace;
+
+  --radius: 0;
+  --shadow-sm: none;
+  --shadow-hover: 0 0 0 2px var(--color-focus);
+  --shadow-popup: 4px 4px 0 0 var(--color-shadow);
+
+  /* `--custom-accent-color` is set by deployments. Its lightness is limited so that it stays
+     readable whatever the colour, on a light or dark background; the hue is kept. */
+  --color-brand: var(--custom-accent-color, var(--default-brand));
+  --color-on-brand: #000;
+  --color-accent: var(--default-accent);
+  --color-accent-hover: var(--color-text);
+  --color-nav: var(--color-text);
+  --color-focus: #7f77dd;
+  --color-barcode-background: #fff;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --accent-min-l: 0;
+  --accent-max-l: 0.5;
+  --default-brand: #d4a08c;
+  --default-accent: #2b6150;
+
+  --color-background: #fff;
+  --color-surface: #fff;
+  --color-surface-alt: #f4f1ed;
+  --color-accent-light: #f4f1ed;
+  --color-text: #1a1714;
+  --color-text-secondary: #57514b;
+  --color-text-muted: #6b645d;
+  --color-border: #c9c1b8;
+  --color-border-input: #857c73;
+  --color-border-strong: #1a1714;
+  --color-danger: #a8201a;
+  --color-danger-background: #fbe9e7;
+  --color-success: #17694f;
+  --color-warning: #9a6200;
+  --color-info: #2b6a8a;
+  --color-selected: #f7e6df;
+  --color-match: #e4e2f8;
+  --color-tooltip: #1a1714;
+  --color-shadow: rgba(120, 116, 175, 0.5);
+  --color-overlay: rgba(255, 255, 255, 0.75);
+  --color-backdrop: rgba(26, 23, 20, 0.45);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --accent-min-l: 0.76;
+  --accent-max-l: 1;
+  --default-brand: #d66f49;
+  --default-accent: #4cc9a0;
+
+  --color-background: #16181d;
+  --color-surface: #1e2127;
+  --color-surface-alt: #292d35;
+  --color-accent-light: #292d35;
+  --color-text: #eceef1;
+  --color-text-secondary: #b9bfc9;
+  --color-text-muted: #a0a7b3;
+  --color-border: #474d59;
+  --color-border-input: #7c8492;
+  --color-border-strong: #d5d9df;
+  --color-danger: #ff9a90;
+  --color-danger-background: #3d2422;
+  --color-success: #4cc9a0;
+  --color-warning: #ffc845;
+  --color-info: #84c7e8;
+  --color-selected: #4a332a;
+  --color-match: #37355c;
+  --color-tooltip: #0c0d10;
+  --color-shadow: rgba(127, 119, 221, 0.6);
+  --color-overlay: rgba(22, 24, 29, 0.75);
+  --color-backdrop: rgba(0, 0, 0, 0.6);
+}
+
+/* Otherwise, the accent of the deployment is only used as a fill */
+@supports (color: oklch(from red clamp(0, l, 1) c h)) {
+  :root[data-theme] {
+    --color-accent: oklch(
+      from var(--custom-accent-color, var(--default-accent))
+        clamp(var(--accent-min-l), l, var(--accent-max-l)) c h
+    );
+    --color-nav: oklch(
+      from var(--custom-accent-color, var(--color-text))
+        clamp(var(--accent-min-l), l, var(--accent-max-l)) c h
+    );
+    /* Black or white, whichever is readable on the brand colour */
+    --color-on-brand: oklch(from var(--color-brand) clamp(0, (0.62 - l) * 1000, 1) 0 0);
+  }
+
+  /* The labels of an item page are coloured by its type */
+  :root[data-theme] :where(label) {
+    color: oklch(
+      from var(--item-label-color, var(--color-text))
+        clamp(var(--accent-min-l), l, var(--accent-max-l)) c h
+    );
+  }
+
+  :root[data-theme] .login-box {
+    --login-box-auto-color: oklch(
+      from var(--login-box-background, var(--color-surface)) clamp(0, (0.62 - l) * 1000, 1) 0 0
+    );
+  }
+}
+
+/* 2. Page and typography */
+
+:where(:root[data-theme]) {
+  & body {
+    color: var(--color-text);
+    background-color: var(--color-background);
+  }
+
+  & h1,
+  & h2,
+  & h3,
+  & h4,
+  & h5,
+  & h6,
+  & .h1,
+  & .h2,
+  & .h3,
+  & .h4,
+  & .h5,
+  & .h6,
+  & .modal-title,
+  & .navbar-brand,
+  & .block-title,
+  & .p-datatable-column-title {
+    font-family: var(--font-heading);
+    font-weight: 600;
+  }
+
+  & code,
+  & pre,
+  & kbd,
+  & samp,
+  & .text-monospace {
+    font-family: var(--font-monospace) !important;
+  }
+
+  & code {
+    color: var(--color-text);
+  }
+
+  & pre {
+    color: inherit;
+  }
+
+  & a {
+    color: var(--color-accent);
+  }
+
+  & a:hover {
+    color: var(--color-accent-hover);
+  }
+
+  & hr {
+    border-top-color: var(--color-border);
+  }
+
+  & :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 1px;
+  }
+
+  & ::selection {
+    color: #000;
+    background-color: #cbc7f3;
+  }
+
+  /* Utilities, which are all `!important` in Bootstrap */
+  & .text-muted,
+  & .text-secondary {
+    color: var(--color-text-secondary) !important;
+  }
+
+  & .text-dark {
+    color: var(--color-text) !important;
+  }
+
+  & .text-primary {
+    color: var(--color-accent) !important;
+  }
+
+  & .text-danger {
+    color: var(--color-danger) !important;
+  }
+
+  & .text-success {
+    color: var(--color-success) !important;
+  }
+
+  & .text-warning {
+    color: var(--color-warning) !important;
+  }
+
+  & .text-info {
+    color: var(--color-info) !important;
+  }
+
+  & .bg-white {
+    background-color: var(--color-surface) !important;
+  }
+
+  & .bg-light {
+    background-color: var(--color-surface-alt) !important;
+  }
+
+  & .badge.text-dark {
+    color: #1a1714 !important;
+  }
+
+  & .border,
+  & .border-top,
+  & .border-right,
+  & .border-bottom,
+  & .border-left {
+    border-color: var(--color-border) !important;
+  }
+
+  & .rounded {
+    border-radius: 0 !important;
+  }
+
+  & .shadow,
+  & .shadow-sm {
+    box-shadow: none !important;
+  }
+
+  /* Header: a single bar, with the logo of the deployment (or its name) on the left */
+  & .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin-bottom: 1.5rem;
+    padding: 0.6rem 1.5rem;
+    background-color: var(--color-surface);
+    border-bottom: 3px solid var(--color-border-strong);
+  }
+
+  & .app-header .navbar-logo,
+  & .app-header .navbar-user {
+    width: auto;
+    margin: 0;
+    padding: 0 !important;
+  }
+
+  & .app-header .navbar-user {
+    order: 1;
+    max-width: 24rem;
+  }
+
+  & .navbar-wordmark {
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: 1.4rem;
+    font-weight: 600;
+  }
+
+  & .navbar-wordmark:hover {
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  & #nav {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0;
+    font-family: var(--font-heading);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  /* On small screens, the links go on their own row */
+  @media (max-width: 767.98px) {
+    & .app-header {
+      justify-content: space-between;
+      padding: 0.6rem 0.75rem;
+    }
+
+    & #nav {
+      flex-basis: 100%;
+      order: 2;
+      gap: 0;
+      font-size: 0.9rem;
+    }
+  }
+
+  & .nav-separator {
+    display: none;
+  }
+
+  /* `!important` as deployments set the colour of these links with it, which is taken into
+     account in `--color-nav` instead */
+  & #nav a {
+    padding: 0.25rem 0.6rem;
+    color: var(--color-nav) !important;
+    white-space: nowrap;
+    border: 2px solid transparent;
+    border-radius: 0;
+  }
+
+  & #nav a:hover {
+    text-decoration: none;
+    border-color: var(--color-border-strong);
+  }
+
+  & #nav a.router-link-exact-active {
+    color: var(--color-on-brand) !important;
+    font-weight: 600;
+    text-decoration: none;
+    background-color: var(--color-brand);
+    border-color: var(--color-border-strong);
+  }
+
+  /* Buttons */
+  & .btn {
+    padding: calc(0.375rem - 1px) 0.75rem;
+    color: var(--color-text);
+    font-weight: 500;
+    border-width: 2px;
+    border-radius: 0;
+  }
+
+  & .btn-sm,
+  & .btn-group-sm > .btn {
+    padding: calc(0.25rem - 1px) 0.5rem;
+  }
+
+  & .btn:focus,
+  & .btn.focus {
+    box-shadow: none;
+  }
+
+  & .btn-default,
+  & .btn-secondary,
+  & .btn-light,
+  & .btn-outline-secondary,
+  & #userDropdown,
+  & #loginDropdown {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border-color: var(--color-border-strong) !important;
+  }
+
+  & .btn-default:hover,
+  & .btn-default:focus,
+  & .btn-secondary:hover,
+  & .btn-secondary:focus,
+  & .btn-light:hover,
+  & .btn-light:focus,
+  & .btn-outline-secondary:hover,
+  & .btn-outline-secondary:focus {
+    color: var(--color-text);
+    background-color: var(--color-surface-alt);
+  }
+
+  & .btn-default:active,
+  & .btn-default.active,
+  & .btn-outline-secondary.active,
+  & .btn-secondary:not(:disabled):not(.disabled):active,
+  & .btn-secondary:not(:disabled):not(.disabled).active,
+  & .btn-outline-secondary:not(:disabled):not(.disabled):active,
+  & .btn-outline-secondary:not(:disabled):not(.disabled).active {
+    color: var(--color-surface);
+    font-weight: 500;
+    background-color: var(--color-border-strong);
+    border-width: 2px;
+  }
+
+  & .btn-primary,
+  & .btn-info,
+  & .btn-success,
+  & .btn-primary:disabled,
+  & .btn-info:disabled,
+  & .btn-success:disabled {
+    color: var(--color-on-brand);
+    background-color: var(--color-brand);
+    border-color: var(--color-border-strong);
+  }
+
+  & .btn-primary:hover,
+  & .btn-primary:focus,
+  & .btn-info:hover,
+  & .btn-info:focus,
+  & .btn-success:hover,
+  & .btn-success:focus,
+  & .btn-primary:not(:disabled):not(.disabled):active,
+  & .btn-info:not(:disabled):not(.disabled):active,
+  & .btn-success:not(:disabled):not(.disabled):active {
+    color: var(--color-on-brand);
+    background-color: var(--color-brand);
+    border-color: var(--color-border-strong);
+    box-shadow: 3px 3px 0 0 var(--color-shadow);
+  }
+
+  & .btn-danger,
+  & .btn-danger:disabled,
+  & .btn-outline-danger:hover,
+  & .btn-outline-danger:focus {
+    color: var(--color-surface);
+    background-color: var(--color-danger);
+    border-color: var(--color-danger);
+  }
+
+  & .btn-outline-danger {
+    color: var(--color-danger);
+    border-color: var(--color-danger);
+  }
+
+  & .btn-outline-primary,
+  & .btn-outline-success,
+  & .btn-outline-info {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  & .btn-outline-primary:hover,
+  & .btn-outline-success:hover,
+  & .btn-outline-info:hover {
+    color: var(--color-surface);
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  & .btn-link {
+    color: var(--color-accent);
+  }
+
+  & .btn-link:hover {
+    color: var(--color-accent-hover);
+  }
+
+  & .close {
+    color: var(--color-text);
+    text-shadow: none;
+    opacity: 0.8;
+  }
+
+  /* Forms */
+  & .form-control,
+  & .custom-select,
+  & .input-group-text {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border-color: var(--color-border-input);
+    border-radius: 0;
+  }
+
+  & .form-control:focus,
+  & .custom-select:focus {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border-color: var(--color-border-strong);
+    box-shadow: 0 0 0 3px var(--color-focus);
+  }
+
+  & .form-control::placeholder {
+    color: var(--color-text-muted);
+  }
+
+  & .form-control:disabled,
+  & .form-control[readonly],
+  & .input-group-text {
+    background-color: var(--color-surface-alt);
+  }
+
+  & .form-control-plaintext {
+    color: var(--color-text);
+  }
+
+  & input[type="checkbox"],
+  & input[type="radio"],
+  & input[type="range"] {
+    accent-color: var(--color-accent);
+  }
+
+  & .custom-control-label::before {
+    background-color: var(--color-surface);
+    border-color: var(--color-border-input);
+  }
+
+  & .custom-control-input:checked ~ .custom-control-label::before {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  /* Boxes */
+  & .card,
+  & .list-group-item {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    border-radius: 0;
+  }
+
+  & .card-header,
+  & .card-footer,
+  & .list-group-item-action:hover,
+  & .list-group-item-action:focus {
+    color: var(--color-text);
+    background-color: var(--color-surface-alt);
+  }
+
+  & .list-group-item.active {
+    color: var(--color-on-brand);
+    background-color: var(--color-brand);
+    border-color: var(--color-border-strong);
+  }
+
+  & .login-box,
+  & .about-panel,
+  & .modal-content {
+    border: 3px solid var(--color-border-strong);
+    border-radius: 0;
+    box-shadow: 8px 8px 0 0 var(--color-shadow) !important;
+  }
+
+  & .login-box .text-muted {
+    color: inherit !important;
+    opacity: 0.85;
+  }
+
+  & .modal-content {
+    background-color: var(--color-surface);
+  }
+
+  & .modal-header,
+  & .modal-footer {
+    border-color: var(--color-border);
+    border-radius: 0;
+  }
+
+  & .dropdown-menu {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 2px solid var(--color-border-strong);
+    border-radius: 0;
+    box-shadow: var(--shadow-popup);
+  }
+
+  & .dropdown-item {
+    color: var(--color-text);
+  }
+
+  & .dropdown-item:hover,
+  & .dropdown-item:focus,
+  & .dropdown-item:active {
+    color: var(--color-text);
+    background-color: var(--color-surface-alt);
+  }
+
+  & .dropdown-divider {
+    border-top-color: var(--color-border);
+  }
+
+  & .alert {
+    --alert-color: var(--color-info);
+    color: var(--color-text);
+    background-color: color-mix(in srgb, var(--alert-color) 12%, var(--color-surface));
+    border: 2px solid var(--alert-color);
+    border-radius: 0;
+  }
+
+  & .alert-danger {
+    --alert-color: var(--color-danger);
+  }
+
+  & .alert-warning {
+    --alert-color: var(--color-warning);
+  }
+
+  & .alert-success {
+    --alert-color: var(--color-success);
+  }
+
+  & .alert-secondary,
+  & .alert-light {
+    --alert-color: var(--color-border-input);
+  }
+
+  & .callout {
+    border-color: var(--color-border);
+    border-radius: 0;
+  }
+
+  & .progress {
+    background-color: var(--color-surface-alt);
+    border-radius: 0;
+  }
+
+  & .progress-bar {
+    color: var(--color-on-brand);
+    background-color: var(--color-brand);
+  }
+
+  /* Tables and tabs */
+  & .table {
+    color: var(--color-text);
+  }
+
+  & .table th,
+  & .table td {
+    border-color: var(--color-border);
+  }
+
+  & .table thead th {
+    border-bottom-color: var(--color-border-strong);
+  }
+
+  & .table-hover tbody tr:hover {
+    color: var(--color-text);
+    background-color: var(--color-surface-alt);
+  }
+
+  & .nav-tabs {
+    border-bottom: 2px solid var(--color-border-strong);
+  }
+
+  & .nav-tabs .nav-link {
+    border-width: 2px;
+    border-radius: 0;
+  }
+
+  & .nav-tabs .nav-link.active {
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border-color: var(--color-border-strong) var(--color-border-strong) var(--color-surface);
+  }
+
+  /* Badges. Those coloured by item type, tag or group have a light background in every theme,
+     and so keep their dark text. */
+  & .badge:not(.badge-pill) {
+    border-radius: 0;
+  }
+
+  & .formatted-item-name,
+  & .formatted-collection-name {
+    font-family: var(--font-monospace);
+    font-size: 0.85em;
+    font-weight: 600;
+  }
+
+  & .badge-primary,
+  & .badge-success,
+  & .badge-danger,
+  & .badge-warning,
+  & .badge-info,
+  & .badge-secondary,
+  & .badge-dark {
+    color: var(--color-surface);
+  }
+
+  & .badge-primary {
+    background-color: var(--color-accent);
+  }
+
+  & .badge-success {
+    background-color: var(--color-success);
+  }
+
+  & .badge-danger {
+    background-color: var(--color-danger);
+  }
+
+  & .badge-warning {
+    background-color: var(--color-warning);
+  }
+
+  & .badge-info {
+    background-color: var(--color-info);
+  }
+
+  & .badge-secondary {
+    background-color: var(--color-text-secondary);
+  }
+
+  & .badge-dark {
+    background-color: var(--color-text);
+  }
+
+  /* Item pages: the bar is coloured by item type, which the gradient darkens, as white text is
+     hard to read on some of them */
+  & .editor-navbar {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.28));
+    border-bottom: 3px solid var(--color-border-strong);
+  }
+
+  & .editor-navbar .navbar-nav .nav-link,
+  & .editor-navbar .navbar-text {
+    color: #fff;
+  }
+}
+
+/* 3. Other libraries. These are more specific, as their styles are added after these ones. */
+
+/* PrimeVue (tables) */
+:root:root[data-theme] {
+  --p-primary-color: var(--color-accent);
+  --p-primary-contrast-color: var(--color-surface);
+  --p-primary-hover-color: var(--color-accent);
+  --p-text-color: var(--color-text);
+  --p-text-hover-color: var(--color-text);
+  --p-text-muted-color: var(--color-text-secondary);
+  --p-content-background: var(--color-surface);
+  --p-content-hover-background: var(--color-surface-alt);
+  --p-content-border-color: var(--color-border);
+  --p-content-border-radius: 0;
+  --p-highlight-background: var(--color-selected);
+  --p-highlight-color: var(--color-text);
+  --p-highlight-focus-background: var(--color-selected);
+  --p-highlight-focus-color: var(--color-text);
+  --p-form-field-background: var(--color-surface);
+  --p-form-field-color: var(--color-text);
+  --p-form-field-border-color: var(--color-border-input);
+  --p-form-field-hover-border-color: var(--color-border-strong);
+  --p-form-field-focus-border-color: var(--color-border-strong);
+  --p-form-field-placeholder-color: var(--color-text-muted);
+  --p-form-field-disabled-background: var(--color-surface-alt);
+  --p-form-field-disabled-color: var(--color-text-secondary);
+  --p-form-field-border-radius: 0;
+  --p-overlay-popover-background: var(--color-surface);
+  --p-overlay-popover-border-color: var(--color-border-strong);
+  --p-overlay-popover-border-radius: 0;
+  --p-overlay-select-background: var(--color-surface);
+  --p-overlay-select-border-color: var(--color-border-strong);
+  --p-overlay-select-border-radius: 0;
+  --p-datatable-filter-active-background: var(--color-selected);
+  --p-datatable-filter-active-color: var(--color-text);
+  --p-datatable-row-background: transparent;
+  --p-datatable-header-cell-background: transparent;
+  --p-datatable-body-cell-border-color: var(--color-border);
+  --p-datatable-header-cell-border-color: var(--color-border-strong);
+  --p-datatable-header-background: transparent;
+  --p-paginator-background: transparent;
+  --p-checkbox-background: var(--color-surface);
+  --p-checkbox-border-color: var(--color-border-input);
+  --p-checkbox-hover-border-color: var(--color-border-strong);
+  --p-checkbox-checked-background: var(--color-accent);
+  --p-checkbox-checked-border-color: var(--color-accent);
+  --p-checkbox-checked-hover-background: var(--color-accent);
+  --p-checkbox-checked-hover-border-color: var(--color-accent);
+  --p-checkbox-icon-checked-color: var(--color-surface);
+  --p-checkbox-icon-checked-hover-color: var(--color-surface);
+  --p-checkbox-border-radius: 0;
+}
+
+:root[data-theme] .p-datatable-thead > tr > th {
+  border-bottom: 2px solid var(--color-border-strong);
+}
+
+/* vue-select (search boxes) */
+:root[data-theme] {
+  --vs-colors--light: var(--color-border-input);
+  --vs-colors--dark: var(--color-text);
+  --vs-colors--darkest: var(--color-text);
+  --vs-search-input-color: var(--color-text);
+  --vs-search-input-placeholder-color: var(--color-text-muted);
+  --vs-border-color: var(--color-border-input);
+  --vs-border-radius: 0;
+  --vs-controls-color: var(--color-text-secondary);
+  --vs-dropdown-bg: var(--color-surface);
+  --vs-dropdown-color: var(--color-text);
+  --vs-dropdown-option-color: var(--color-text);
+  --vs-dropdown-option--active-bg: var(--color-selected);
+  --vs-dropdown-option--active-color: var(--color-text);
+  --vs-selected-bg: var(--color-surface-alt);
+  --vs-selected-color: var(--color-text);
+  --vs-selected-border-color: var(--color-border);
+  --vs-state-disabled-bg: var(--color-surface-alt);
+}
+
+:root[data-theme] .vs__dropdown-toggle {
+  background-color: var(--color-surface);
+}
+
+/* Controls and tables in Bokeh plots, which BokehJS styles for a light page */
+:root[data-theme] .bk-root {
+  font-family: var(--font-primary);
+}
+
+:root[data-theme] .bk-root .bk-input {
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border-color: var(--color-border-input);
+  border-radius: 0;
+}
+
+:root[data-theme] .bk-root .bk-menu,
+:root[data-theme] .bk-root .slick-header-column,
+:root[data-theme] .bk-root .slick-row:not(.selected) {
+  color: var(--color-text);
+  background-color: var(--color-surface);
+}
+
+:root[data-theme] .bk-root .bk-menu > :hover,
+:root[data-theme] .bk-root .bk-menu > .bk-active,
+:root[data-theme] .bk-root .slick-row.odd:not(.selected),
+:root[data-theme] .bk-root .slick-row .bk-cell-index {
+  color: var(--color-text);
+  background-color: var(--color-surface-alt);
+}
+
+:root[data-theme] .bk-root .slick-row.selected,
+:root[data-theme] .bk-root .slick-cell.selected {
+  background-color: var(--color-selected);
+}
+
+:root[data-theme] .bk-root .bk-btn-primary {
+  color: var(--color-on-brand);
+  background-color: var(--color-brand);
+  border-color: var(--color-border-strong);
+}
+
+:root[data-theme="dark"] {
+  /* Plots and diagrams are drawn for a white background, and plugins can add more of them. This
+     swaps light for dark, while keeping the hues. */
+  & .bk-root canvas,
+  & .bk-root .bk-toolbar,
+  & iframe[sandbox][src^="data:text/html"] {
+    filter: invert(0.9) hue-rotate(180deg);
+  }
+
+  & select.custom-select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='4' height='5' viewBox='0 0 4 5'%3e%3cpath fill='%23eceef1' d='M2 0L0 2h4zm0 5L0 3h4z'/%3e%3c/svg%3e");
+  }
+
+  /* Text that was explicitly made black, e.g., when pasted from elsewhere */
+  & .ProseMirror [style*="color: rgb(0, 0, 0)"]:not([style*="background"]),
+  & .ProseMirror [style*="color: #000000"]:not([style*="background"]) {
+    color: inherit !important;
+  }
+
+  /* Logos are usually made for a white background */
+  & .logo-banner,
+  & .funding-logo {
+    padding: 0.35rem;
+    background-color: #fff;
+  }
+}

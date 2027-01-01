@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="synthesis-information" class="data-block" data-testid="synthesis-block">
     <div class="datablock-header collapsible" :class="{ expanded: isExpanded }">
@@ -172,7 +173,7 @@ export default {
   /* border: 1px solid #ccc; */
   text-align: left;
   outline: none;
-  /* border-radius: 3px; */
+  /* border-radius: var(--radius, 3px); */
 }
 
 .block-title {
@@ -188,12 +189,12 @@ export default {
   font-size: large;
   margin-left: 10px;
   margin-right: 10px;
-  color: #004175;
+  color: var(--color-accent, #004175);
   transition: all 0.4s;
 }
 
 .collapse-arrow:hover {
-  color: #7ca7ca;
+  color: var(--color-accent-hover, #7ca7ca);
 }
 
 /* expanded is on the parent (the header) */
@@ -204,7 +205,7 @@ export default {
 }
 
 .subheading {
-  color: darkslategrey;
+  color: var(--color-text, darkslategrey);
   font-size: small;
   font-weight: 600;
   text-transform: uppercase;

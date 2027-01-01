@@ -1,5 +1,6 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
-  <span v-if="enableQRCode" class="badge clickable" @click="QRCodeModalOpen = true">
+  <span v-if="enableQRCode" class="badge clickable qr-code-badge" @click="QRCodeModalOpen = true">
     <font-awesome-icon
       icon="qrcode"
       title="Click to show QR Code for this item"
@@ -74,5 +75,9 @@ export default {
 <style scoped>
 .badge {
   color: black;
+}
+
+.badge.qr-code-badge {
+  color: var(--color-text, black);
 }
 </style>

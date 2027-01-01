@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="sidebar">
     <table class="table table-hover table-sm" data-testid="admin-table">
@@ -46,7 +47,7 @@ export default {
 .sidebar {
   padding: 1em;
   margin: 0.5em;
-  border-right: 1px solid lightgray;
+  border-right: 1px solid var(--color-border, lightgray);
   cursor: pointer;
 }
 

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div v-if="showOptions" class="sidebar ml-4">
     <button
@@ -137,6 +138,7 @@
 import ItemSelect from "@/components/ItemSelect.vue";
 import CollectionSelect from "@/components/CollectionSelect.vue";
 import { itemTypes, HIDE_COLLECTIONS } from "@/resources.js";
+import { isDark } from "@/theme.js";
 import cytoscape from "cytoscape";
 import cola from "cytoscape-cola";
 import elk from "cytoscape-elk";
@@ -255,6 +257,9 @@ export default {
     },
   },
   emits: ["update:showCollections"],
+  setup() {
+    return { isDark };
+  },
   data() {
     return {
       graphStyle: this.defaultGraphStyle,
@@ -272,6 +277,9 @@ export default {
   },
 
   watch: {
+    isDark() {
+      this.cy && this.cy.style(this.buildStylesheet());
+    },
     graphData() {
       this.generateCyNetworkPlot();
     },
@@ -369,6 +377,7 @@ export default {
           selector: "node",
           style: {
             label: "data(id)",
+            color: this.isDark ? "#ece7e1" : "black",
             shape: "ellipse",
             "border-width": 0,
             "border-color": "grey",
@@ -404,7 +413,7 @@ export default {
           style: {
             opacity: 0.8,
             "border-width": 3,
-            "border-color": "black",
+            "border-color": this.isDark ? "#ece7e1" : "black",
             ...(this.showLabels ? {} : { label: "data(id)", "min-zoomed-font-size": 0 }),
           },
         },
@@ -520,7 +529,7 @@ export default {
   position: fixed;
   max-width: 400px;
   z-index: 100;
-  background-color: rgba(255, 255, 255, 0.95);
+  background-color: var(--color-surface, rgba(255, 255, 255, 0.95));
 }
 
 #cy {

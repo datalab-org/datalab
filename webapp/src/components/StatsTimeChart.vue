@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div ref="container" class="w-100 position-relative">
     <div v-if="series.length > 1" class="d-flex flex-wrap small text-secondary mb-1">
@@ -83,7 +84,7 @@
             <path
               :d="markerPath(label.key, label.x, label.y)"
               :fill="label.color"
-              stroke="#fff"
+              stroke="var(--color-surface, #fff)"
               stroke-linejoin="round"
               stroke-width="2"
             />
@@ -106,7 +107,7 @@
             :key="`hover-${s.key}`"
             :d="markerPath(s.key, xCenter(hoverIndex), y(s.values[hoverIndex]))"
             :fill="s.color"
-            stroke="#fff"
+            stroke="var(--color-surface, #fff)"
             stroke-linejoin="round"
             stroke-width="2"
           />
@@ -432,23 +433,23 @@ svg {
 }
 
 .grid line {
-  stroke: #e9ecef;
+  stroke: var(--color-border, #e9ecef);
 }
 
 .grid text,
 .x-axis text {
-  fill: #6c757d;
+  fill: var(--color-text-secondary, #6c757d);
   font-size: 11px;
 }
 
 .end-label {
-  fill: #343a40;
+  fill: var(--color-text, #343a40);
   font-size: 12px;
   font-weight: 600;
 }
 
 .crosshair line {
-  stroke: #adb5bd;
+  stroke: var(--color-border, #adb5bd);
 }
 
 .hit-area {

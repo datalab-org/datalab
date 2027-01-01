@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <Modal v-model="isOpen" :is-large="true">
     <template #header>
@@ -11,7 +12,12 @@
     <template #body>
       <!-- Loading State -->
       <div v-if="isLoadingVersions" class="text-center py-5">
-        <font-awesome-icon icon="spinner" class="fa-spin" size="2x" style="color: gray" />
+        <font-awesome-icon
+          icon="spinner"
+          class="fa-spin"
+          size="2x"
+          style="color: var(--color-text-secondary, gray)"
+        />
         <p class="mt-3">Loading version history...</p>
       </div>
 
@@ -134,7 +140,12 @@
 
         <!-- Loading preview -->
         <div v-if="isLoadingPreview" class="text-center py-5">
-          <font-awesome-icon icon="spinner" class="fa-spin" size="2x" style="color: gray" />
+          <font-awesome-icon
+            icon="spinner"
+            class="fa-spin"
+            size="2x"
+            style="color: var(--color-text-secondary, gray)"
+          />
           <p class="mt-3">Loading changes...</p>
         </div>
 
@@ -503,7 +514,7 @@ export default {
 }
 
 .version-row:hover {
-  background-color: rgba(0, 0, 0, 0.02);
+  background-color: var(--color-surface-alt, rgba(0, 0, 0, 0.02));
 }
 
 .preview-container {
@@ -512,7 +523,7 @@ export default {
 }
 
 .changes-table code {
-  color: #495057;
+  color: var(--color-text, #495057);
   word-break: break-all;
 }
 
@@ -523,12 +534,12 @@ export default {
 }
 
 .change-before {
-  color: #842029;
+  color: var(--color-danger, #842029);
   background-color: rgba(220, 53, 69, 0.05);
 }
 
 .change-after {
-  color: #0f5132;
+  color: var(--color-success, #0f5132);
   background-color: rgba(25, 135, 84, 0.05);
 }
 

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span v-if="status === 'active'" class="mx-auto dot badge-success"></span>
   <span v-else-if="status === 'unverified'" class="badge activity-badge text-danger">
@@ -35,7 +36,7 @@ export default {
 }
 
 .dot.badge-success {
-  border-color: #28a745;
+  border-color: var(--color-success, #28a745);
   background: repeating-linear-gradient(
     45deg,
     transparent,
@@ -53,7 +54,7 @@ export default {
   font-family: var(--font-monospace);
   text-transform: uppercase;
   border: 2px solid;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
   font-size: 0.8em;
 }
 </style>

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="container-lg">
     <div class="row">
@@ -229,6 +230,6 @@ export default {
 <style scoped>
 label {
   font-weight: 500;
-  color: #298651;
+  color: var(--color-success, #298651);
 }
 </style>

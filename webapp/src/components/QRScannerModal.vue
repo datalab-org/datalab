@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form class="modal-enclosure" data-testid="qrcode-scanner">
     <Modal :model-value="modelValue" @update:model-value="$emit('update:modelValue', $event)">
@@ -51,7 +52,7 @@
                   icon="spinner"
                   class="fa-spin pb-10"
                   fixed-width
-                  style="color: gray"
+                  style="color: var(--color-text-secondary, gray)"
                   size="2x"
                 />
               </div>

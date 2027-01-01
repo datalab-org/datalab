@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <StyledTooltip :delay="500">
     <template #anchor>
@@ -54,19 +55,19 @@ export default {
 .group-bubble {
   position: relative;
   border-radius: 50%;
-  border: 2px solid grey;
-  background-color: #f8f9fa;
+  border: 2px solid var(--color-border-strong, grey);
+  background-color: var(--color-surface-alt, #f8f9fa);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   flex-shrink: 0;
 }
 
 .group-bubble:hover {
-  border: 2px solid black;
+  border: 2px solid var(--color-border-strong, black);
   transition: border 0.25s ease;
-  box-shadow: 0 0 5px 0 skyblue;
+  box-shadow: var(--shadow-hover, 0 0 5px 0 skyblue);
 }
 </style>

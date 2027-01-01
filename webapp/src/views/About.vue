@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <Navbar />
   <div class="container">
@@ -160,10 +161,10 @@ h1 {
 td,
 th {
   text-align: center;
-  border-top: 1px solid #ddd;
-  border-right: 1px solid #ddd;
-  border-left: 1px solid #ddd;
-  border-bottom: 1px solid #ddd;
+  border-top: 1px solid var(--color-border, #ddd);
+  border-right: 1px solid var(--color-border, #ddd);
+  border-left: 1px solid var(--color-border, #ddd);
+  border-bottom: 1px solid var(--color-border, #ddd);
 }
 
 .funding-logo {
@@ -171,11 +172,11 @@ th {
 }
 
 .about-panel {
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
+  border: 1px solid var(--color-border, #e0e0e0);
+  border-radius: var(--radius, 8px);
   margin-top: 1.5rem;
   margin-bottom: 2rem;
-  background: #fff;
+  background: var(--color-surface, #fff);
   overflow: hidden;
 }
 
@@ -187,7 +188,7 @@ th {
   align-items: center;
   gap: 8px;
   user-select: none;
-  background: #f5f5f5;
+  background: var(--color-surface-alt, #f5f5f5);
 }
 
 .about-panel summary::-webkit-details-marker {
@@ -197,7 +198,7 @@ th {
 .about-panel summary::before {
   content: "\25B6";
   font-size: 0.7em;
-  color: #666;
+  color: var(--color-text-secondary, #666);
   transition: transform 0.2s ease;
 }
 
@@ -206,7 +207,7 @@ th {
 }
 
 .about-panel summary:hover {
-  background: #efefef;
+  background: var(--color-surface-alt, #efefef);
 }
 
 .about-panel summary .h5 {

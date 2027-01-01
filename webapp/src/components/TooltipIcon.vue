@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <StyledTooltip :delay="500" pinnable>
     <template #anchor>
@@ -33,6 +34,6 @@ export default {
 }
 
 .info-icon:hover {
-  color: cornflowerblue;
+  color: var(--color-accent, cornflowerblue);
 }
 </style>

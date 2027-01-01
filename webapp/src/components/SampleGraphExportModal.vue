@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="modal-enclosure">
     <Modal v-model="isModalOpen" :is-large="true">
@@ -37,7 +38,7 @@
             <div
               v-if="isGraphLoading"
               class="position-absolute w-100 h-100 top-0 start-0 d-flex justify-content-center align-items-center"
-              style="background-color: rgba(255, 255, 255, 0.7); z-index: 100"
+              style="background-color: var(--color-overlay, rgba(255, 255, 255, 0.7)); z-index: 100"
             >
               <div class="card p-3 shadow-sm">
                 <div class="text-center">
@@ -48,7 +49,12 @@
             </div>
             <ItemGraph
               :graph-data="graphData"
-              style="height: 300px; width: 100%; border: 1px solid #dee2e6; border-radius: 5px"
+              style="
+                height: 300px;
+                width: 100%;
+                border: 1px solid var(--color-border, #dee2e6);
+                border-radius: 5px;
+              "
               :default-graph-style="'elk-stress'"
               :show-options="false"
             />

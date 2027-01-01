@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="dummyDivForModalBackground" :class="{ overlay: modalOpaque }"></div>
 
@@ -105,7 +106,7 @@ export default {
   height: 100%;
   width: 100%;
   z-index: 10;
-  background-color: rgba(0, 0, 0, 0.2);
+  background-color: var(--color-backdrop, rgba(0, 0, 0, 0.2));
 }
 
 .btn:disabled {

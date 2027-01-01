@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span class="badge badge-light table-group-id">{{ groupId }}</span>
 </template>
@@ -16,7 +17,7 @@ export default {
 
 <style scoped>
 .table-group-id {
-  border: 2px solid #ccc;
+  border: 2px solid var(--color-border, #ccc);
   font-family: var(--font-monospace);
 }
 </style>

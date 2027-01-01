@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="topScrollPoint"></div>
   <nav
@@ -279,6 +280,8 @@ export default {
 label,
 ::v-deep(label) {
   font-weight: 500;
+  /* Also used by `styles/theme.css`, to adapt the colour to the background */
+  --item-label-color: v-bind("itemTypeEntry?.labelColor");
   color: v-bind("itemTypeEntry?.labelColor");
 }
 
@@ -417,7 +420,7 @@ label,
     gap: 0.5rem;
     margin: 0;
     padding: 0.65rem 0.5rem;
-    border-radius: 0.25rem;
+    border-radius: var(--radius, 0.25rem);
   }
   /* Keep the leading icons a consistent width so the labels line up down the menu. */
   .editor-navbar .navbar-collapse ::v-deep(.nav-link .svg-inline--fa) {

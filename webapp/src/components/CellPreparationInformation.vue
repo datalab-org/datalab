@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="cell-preparation-information">
     <label class="mr-2 pb-2">Cell Construction</label>
@@ -119,7 +120,7 @@ export default {
 }
 
 .subheading {
-  color: darkslategrey;
+  color: var(--color-text, darkslategrey);
   font-size: small;
   font-weight: 600;
   text-transform: uppercase;

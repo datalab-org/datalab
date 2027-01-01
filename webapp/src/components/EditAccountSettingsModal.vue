@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form class="modal-enclosure" @submit.prevent="submitForm">
     <Modal :model-value="modelValue" @update:model-value="resetForm">
@@ -632,11 +633,11 @@ export default {
 
 <style scoped>
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 
@@ -651,13 +652,13 @@ export default {
 }
 
 .nav-tabs .nav-link {
-  color: #0056b3;
+  color: var(--color-accent, #0056b3);
   font-weight: 600;
   background-color: transparent;
 }
 
 .nav-tabs .nav-link.active {
-  color: #003d82;
+  color: var(--color-accent-hover, #003d82);
 }
 
 .account-tab {
@@ -694,14 +695,14 @@ export default {
   padding: 1.25rem 1rem;
   text-align: center;
   overflow-wrap: anywhere;
-  background: #f8f9fa;
-  border: 1px solid #e9ecef;
-  border-radius: 12px;
+  background: var(--color-surface-alt, #f8f9fa);
+  border: 1px solid var(--color-border, #e9ecef);
+  border-radius: var(--radius, 12px);
   align-self: start;
 }
 
 .account-sidebar :deep(.avatar) {
-  border: 4px solid white;
+  border: 4px solid var(--color-surface, white);
   box-shadow:
     0 0 0 1px #dee2e6,
     0 6px 16px rgba(0, 0, 0, 0.12);
@@ -709,7 +710,7 @@ export default {
 }
 
 .account-sidebar :deep(.avatar:hover) {
-  border: 4px solid white;
+  border: 4px solid var(--color-surface, white);
   box-shadow:
     0 0 0 2px #80bdff,
     0 6px 16px rgba(0, 0, 0, 0.16);
@@ -733,8 +734,8 @@ export default {
 /* Soft shadows at the top/bottom edges of a scrollable area when more content is hidden */
 .scroll-shadows {
   background:
-    linear-gradient(white 30%, rgba(255, 255, 255, 0)) center top,
-    linear-gradient(rgba(255, 255, 255, 0), white 70%) center bottom,
+    linear-gradient(var(--color-surface, white) 30%, transparent) center top,
+    linear-gradient(transparent, var(--color-surface, white) 70%) center bottom,
     radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0)) center top,
     radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0)) center bottom;
   background-repeat: no-repeat;
@@ -845,11 +846,11 @@ export default {
   top: 0;
   z-index: 1;
   /* Opaque equivalent of Bootstrap's translucent border, so rows don't show through when scrolled */
-  border-color: #dfdfdf;
+  border-color: var(--color-border, #dfdfdf);
   padding-top: 0.6rem;
   padding-bottom: 0.6rem;
-  background-color: #f8f9fa;
-  color: #6c757d;
+  background-color: var(--color-surface-alt, #f8f9fa);
+  color: var(--color-text-secondary, #6c757d);
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.05em;

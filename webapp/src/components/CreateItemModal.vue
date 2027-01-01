@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form class="modal-enclosure" data-testid="create-item-form" @submit.prevent="submitForm">
     <Modal
@@ -316,15 +317,15 @@ export default {
 
 <style scoped>
 #create-item-automatic-id-label {
-  color: #555;
+  color: var(--color-text-secondary, #555);
 }
 
 .form-error {
-  color: red;
+  color: var(--color-danger, red);
 }
 
 :deep(.form-error a) {
-  color: #820000;
+  color: var(--color-danger, #820000);
   font-weight: 600;
 }
 

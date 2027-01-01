@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="login-page min-vh-100 px-3 py-5">
     <main class="login-box card shadow-sm mx-auto">
@@ -148,13 +149,13 @@ export default {
 <style scoped>
 /* Only deployment-overridable values live here; layout uses Bootstrap utilities */
 .login-page {
-  background-color: var(--login-background, #f5f6f8);
+  background-color: var(--login-background, var(--color-background, #f5f6f8));
 }
 
 .login-box {
   max-width: var(--login-max-width, 26rem);
-  background: var(--login-box-background, #fff);
-  color: var(--login-box-color, inherit);
+  background: var(--login-box-background, var(--color-surface, #fff));
+  color: var(--login-box-color, var(--login-box-auto-color, inherit));
 }
 
 .logo-banner {

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div>
     <!-- Canonical number with a presentation-only unit selector -->
@@ -141,7 +142,7 @@ export default {
 <style scoped>
 .unit-select {
   border-left: 0;
-  border-radius: 0 0.25rem 0.25rem 0;
+  border-radius: var(--radius, 0 0.25rem 0.25rem 0);
   width: auto;
   min-width: 4.5rem;
 }

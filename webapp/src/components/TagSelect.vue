@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <vSelect
     ref="selectComponent"
@@ -170,9 +171,9 @@ export default {
   border-radius: 50%;
   margin-right: 0.3em;
   vertical-align: middle;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.25));
 }
 .search-error {
-  color: #b00020;
+  color: var(--color-danger, #b00020);
 }
 </style>

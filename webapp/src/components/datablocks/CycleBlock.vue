@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <DataBlockBase :item_id="item_id" :block_id="block_id">
     <template #controls>
@@ -534,7 +535,7 @@ export default {
 
 <style scoped>
 #list-of-cycles {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 #cycles-input {
@@ -554,7 +555,7 @@ export default {
 }
 
 .btn-default:hover {
-  background-color: #eee;
+  background-color: var(--color-surface-alt, #eee);
 }
 
 .slider span {
@@ -576,6 +577,6 @@ export default {
 }
 
 .info-icon:hover {
-  color: cornflowerblue;
+  color: var(--color-accent, cornflowerblue);
 }
 </style>

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <template v-if="user != null">
     <div v-on-click-outside="() => (isUserDropdownVisible = false)" class="dropdown">
@@ -166,21 +167,21 @@ export default {
 
 #userDropdown:hover,
 #userDropdown:focus {
-  box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+  box-shadow: 0 0 0 0.2rem var(--color-focus, rgba(0, 123, 255, 0.25));
 }
 
 .super-user-active {
-  border-color: #a52a2a !important;
+  border-color: var(--color-danger, #a52a2a) !important;
 }
 
 #userDropdown.super-user-active:hover,
 #userDropdown.super-user-active:focus {
-  border-color: #a52a2a !important;
+  border-color: var(--color-danger, #a52a2a) !important;
   box-shadow: 0 0 0 0.2rem rgba(165, 42, 42, 0.25) !important;
 }
 
 .dropdown-menu.super-user-active {
-  border-color: #a52a2a;
+  border-color: var(--color-danger, #a52a2a);
   min-width: auto;
 }
 </style>

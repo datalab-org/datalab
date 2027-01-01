@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="tag-color-picker d-flex flex-column">
     <div class="swatches d-flex flex-wrap" role="group" aria-label="Tag color presets">
@@ -81,7 +82,7 @@ export default {
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.25));
   padding: 0;
   cursor: pointer;
 }
@@ -99,7 +100,7 @@ export default {
   width: 2.2rem;
   height: 1.6rem;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--color-border, rgba(0, 0, 0, 0.25));
   background: none;
   cursor: pointer;
 }

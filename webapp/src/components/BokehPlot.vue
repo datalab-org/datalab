@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- <div v-if="!loaded" class="alert alert-secondary mt-3">Data will be displayed here</div> -->
   <div v-if="loading" class="alert alert-secondary mt-3">Setting up bokeh plot...</div>
@@ -6,10 +7,29 @@
 
 <script>
 import { loadBokeh } from "@/utils/bokeh.js";
+import { activeTheme } from "@/theme.js";
 
 // Set once BokehJS has loaded, for cleaning up plots synchronously
 let Bokeh = null;
 // var BokehDoc = null
+
+// Plots are drawn on a canvas, so they do not inherit the fonts of the page. Text that the plot
+// does not style itself would use Bokeh's default of "helvetica", which has no fallback.
+function plotFont() {
+  const themeFont = getComputedStyle(document.documentElement).getPropertyValue("--font-primary");
+  return themeFont.trim() || "Helvetica, Arial, sans-serif";
+}
+
+// Canvases do not redraw once a web font arrives, so it has to be loaded first
+async function loadPlotFont() {
+  const font = plotFont();
+  try {
+    await Promise.all(["", "bold "].map((weight) => document.fonts.load(`${weight}16px ${font}`)));
+  } catch (error) {
+    console.warn("Could not load the font for plots:", error);
+  }
+  return font;
+}
 
 export default {
   props: {
@@ -38,6 +58,12 @@ export default {
       });
       // this.bokehPlotContainerHeight = 'auto'
     },
+  },
+  created() {
+    this.$watch(
+      () => activeTheme.value,
+      () => this.applyPlotFont(),
+    );
   },
   mounted() {
     this.unique_id = this.guidGenerator();
@@ -74,6 +100,7 @@ export default {
           console.log(this.BokehDoc);
           this.loading = false;
           this.loaded = true;
+          await this.applyPlotFont();
 
           // add some bootrap styles to bokeh widgets. This is not very elegants
           var bokehSelectElements = document.querySelectorAll("div.bk-input-group>select");
@@ -93,6 +120,18 @@ export default {
         } catch (error) {
           console.error("Error starting Bokeh plot:", error);
           this.loading = false;
+        }
+      }
+    },
+    async applyPlotFont() {
+      const font = await loadPlotFont();
+      if (!this.BokehDoc) return;
+      for (const model of this.BokehDoc._all_models.values()) {
+        for (const { attr } of model) {
+          if (!attr.endsWith("text_font")) continue;
+          // Glyphs and labels take a value specification in place of a string
+          const isSpec = typeof model[attr] !== "string";
+          model.setv({ [attr]: isSpec ? { value: font } : font });
         }
       }
     },

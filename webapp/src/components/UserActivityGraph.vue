@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div
     class="activity-graph-container"
@@ -332,29 +333,29 @@ export default {
   flex: 0 1 8.5rem;
   padding: 0.6rem 0.75rem;
   text-align: center;
-  background: #fafafa;
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
+  background: var(--color-surface-alt, #fafafa);
+  border: 1px solid var(--color-border, #e0e0e0);
+  border-radius: var(--radius, 12px);
 }
 
 .activity-stat-value {
   font-size: 1.4rem;
   font-weight: 700;
   line-height: 1.2;
-  color: #00695c;
+  color: var(--color-accent, #00695c);
 }
 
 .activity-stat-label {
   margin-top: auto;
   font-size: 0.75rem;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .activity-stat-detail {
   font-size: 0.75rem;
-  color: #6c757d;
+  color: var(--color-text-secondary, #6c757d);
 }
 
 .heatmap-container {
@@ -364,9 +365,9 @@ export default {
   width: 100%;
   overflow-x: auto;
   padding: 15px;
-  background: #fafafa;
-  border-radius: 12px;
-  border: 1px solid #e0e0e0;
+  background: var(--color-surface-alt, #fafafa);
+  border-radius: var(--radius, 12px);
+  border: 1px solid var(--color-border, #e0e0e0);
 }
 
 .heatmap-inner {
@@ -378,7 +379,7 @@ export default {
   position: relative;
   height: 20px;
   font-size: 11px;
-  color: #00695c;
+  color: var(--color-accent, #00695c);
   font-weight: 700;
   margin-bottom: 4px;
   text-transform: uppercase;
@@ -410,7 +411,7 @@ export default {
 .day-cell {
   width: var(--cell-size);
   height: var(--cell-size);
-  border-radius: 4px;
+  border-radius: var(--radius, 4px);
   cursor: pointer;
   transition: all 0.15s ease;
   border: 1px solid rgba(0, 0, 0, 0.08);
@@ -424,8 +425,8 @@ export default {
 }
 
 .intensity-0 {
-  background-color: #e0f2f1;
-  border-color: #b2dfdb;
+  background-color: var(--color-surface, #e0f2f1);
+  border-color: var(--color-border, #b2dfdb);
 }
 
 .intensity-1 {
@@ -455,7 +456,7 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: white;
+  background: var(--color-surface, white);
   padding: 8px 16px;
   border-radius: 20px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
@@ -464,7 +465,7 @@ export default {
 .legend-gradient {
   width: 150px;
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius, 6px);
   background: linear-gradient(
     to right,
     #e0f2f1 0%,
@@ -479,7 +480,7 @@ export default {
 .legend-label {
   font-size: 11px;
   font-weight: 600;
-  color: #00695c;
+  color: var(--color-accent, #00695c);
 }
 
 .activity-graph-container.compact .heatmap-grid {

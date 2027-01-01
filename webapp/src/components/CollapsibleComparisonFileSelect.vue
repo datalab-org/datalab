@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div>
     <div class="comparison-header collapsible" :class="{ expanded: isExpanded }">
@@ -148,17 +149,17 @@ export default {
   margin-left: 0.5em;
   font-size: 1rem;
   font-weight: 500;
-  color: #004175;
+  color: var(--color-accent, #004175);
 }
 
 .collapse-arrow {
-  color: #004175;
+  color: var(--color-accent, #004175);
   transition: all 0.4s;
   cursor: pointer;
 }
 
 .collapse-arrow:hover {
-  color: #7ca7ca;
+  color: var(--color-accent-hover, #7ca7ca);
 }
 
 .expanded .collapse-arrow {

@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Server configuration
 
 This document describes the different options for configuring a *datalab*
@@ -32,6 +34,7 @@ These can be provided as either:
         - `VUE_APP_API_URL`: the URL of the *datalab* API, which is used by the web app to communicate with the server.
         - `VUE_APP_LOGO_URL`: the URL of an image to use as the logo header in the web app.
         - `VUE_APP_HOMEPAGE_URL`: a URL to provide as a link from the web app header, and as a button on the dedicated login page.
+        - `VUE_APP_DEFAULT_THEME`: the [theme](#themes) for users who have not chosen their own. One of `auto` (the default), `light`, `dark` or `classic`.
         - `VUE_APP_EDITABLE_INVENTORY`: whether the inventory can be edited by non-admin users in the web app.
         - `VUE_APP_HIDE_COLLECTIONS`: whether to hide collection pages and controls in the web app. This defaults to `false`. It is not an access-control mechanism and does not disable collection API routes or alter stored collection data.
         - `VUE_APP_WEBSITE_TITLE`: the title of the web app, which is displayed in the browser tab and header. It is also used in the heading of the dedicated login page, as "Welcome to the `<title>`".
@@ -265,6 +268,34 @@ Custom components (`public/custom/components/`) are compiled into the app, so ch
 Only `components/` is available when they are compiled, so custom components must use absolute URLs for other files in `public/custom/` (e.g., `/custom/logos/mylogo.png`), rather than relative imports (e.g., `../logos/mylogo.png`), which will fail the build.
 
 The following customisations are supported:
+
+### Themes
+
+Users can choose the theme of the web app from the menu under their name, and the choice is remembered in their browser:
+
+- `auto`: the light or dark theme, following the user's system. This is the default.
+- `light` and `dark`: in the style of this documentation.
+- `classic`: the original look of *datalab*.
+
+Deployments can change the default with the `VUE_APP_DEFAULT_THEME` setting, e.g., to `classic`.
+
+The fonts and colours that a deployment sets in `override.css` (see below) apply to every theme.
+In the light and dark themes, the accent colour is used for links, the navigation bar and the main buttons, and is lightened or darkened where necessary to keep text readable.
+It is taken from `--custom-accent-color` if this is set, or otherwise from the colour that `override.css` gives to the navigation links (`#nav a`).
+Rules can be limited to some of the themes with the `data-theme` attribute of the root element, which is `light`, `dark`, or not present for `classic`:
+
+```css
+:root {
+  --custom-accent-color: #0000cd;
+}
+
+/* Only in the dark theme */
+:root[data-theme="dark"] .navbar-wordmark {
+  color: white;
+}
+```
+
+Logos are shown on a white background in the dark theme.
 
 ### CSS overrides (`public/custom/override.css`)
 

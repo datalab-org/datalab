@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 name: datalab
 services:
   app:
@@ -14,6 +15,7 @@ services:
       - VUE_APP_LOGO_URL
       - VUE_APP_LOGO_WIDTH
       - VUE_APP_HOMEPAGE_URL
+      - VUE_APP_DEFAULT_THEME
       - VUE_APP_EDITABLE_INVENTORY
       - VUE_APP_HIDE_COLLECTIONS
       - VUE_APP_WEBSITE_TITLE

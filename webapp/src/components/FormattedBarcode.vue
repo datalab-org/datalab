@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span v-if="barcode">
     <font-awesome-icon
@@ -57,6 +58,7 @@ export default {
 <style scoped>
 .badge {
   color: black;
+  background-color: var(--color-barcode-background, transparent);
   text-align: center;
   vertical-align: middle;
 }

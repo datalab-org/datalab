@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="tree-menu">
     <div v-if="entry.type == 'toplevel'" class="my-2" @click="toggleChildren">
@@ -162,7 +163,7 @@ export default {
 
 .directory-arrow {
   font-size: regular;
-  color: grey;
+  color: var(--color-text-secondary, grey);
   transition: all 0.2s;
   display: inline-block;
 }
@@ -177,7 +178,7 @@ export default {
   font-size: small;
   margin-left: 0.4rem;
   margin-right: 0.75rem;
-  color: grey;
+  color: var(--color-text-secondary, grey);
   transition: all 0.4s;
 }
 
@@ -185,14 +186,14 @@ export default {
   font-size: medium;
   margin-left: 0.4rem;
   margin-right: 0.75rem;
-  color: teal;
+  color: var(--color-accent, teal);
   transition: all 0.4s;
 }
 
 .toplevel-name {
   font-size: large;
   font-weight: 600;
-  color: teal;
+  color: var(--color-accent, teal);
 }
 
 .directory-name {
@@ -202,7 +203,7 @@ export default {
 .file-icon {
   margin-right: 0.5rem;
   margin-left: 0.8rem;
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 
 .child-entry {
@@ -215,7 +216,7 @@ export default {
 }
 
 .filename {
-  color: #4a4a4a;
+  color: var(--color-text, #4a4a4a);
   margin-right: 10px;
 }
 
@@ -224,11 +225,11 @@ export default {
 }
 
 .selected {
-  background: #fbeddf;
+  background: var(--color-selected, #fbeddf);
 }
 
 .search-match {
-  background: #defaff;
+  background: var(--color-match, #defaff);
 }
 
 .selected .filename,

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <TooltipIcon v-if="showIcon">
     <h4 class="tooltip-title">{{ blockName }}</h4>
@@ -79,7 +80,7 @@ export default {
 <style scoped>
 .block-version {
   font-size: 0.85em;
-  color: #aaa;
+  color: var(--color-text-secondary, #aaa);
   font-style: italic;
   margin-bottom: 0.5em;
 }

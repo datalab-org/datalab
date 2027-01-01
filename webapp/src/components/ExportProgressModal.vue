@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- Teleport to <body> so the fixed-position modal is not clipped or hidden by a
        transformed/overflow ancestor of wherever the trigger button is mounted (e.g.
@@ -187,7 +188,7 @@ export default {
   overflow-y: auto;
   background-color: #1e1e1e;
   color: #d4d4d4;
-  border-radius: 5px;
+  border-radius: var(--radius, 5px);
   padding: 0.75rem 1rem;
   font-family: var(--bs-font-monospace, monospace);
   font-size: 0.85rem;

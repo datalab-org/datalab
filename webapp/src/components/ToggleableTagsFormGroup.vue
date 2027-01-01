@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div ref="outerdiv" class="h-100 form-group clickable" @click="isEditingTags = !isEditingTags">
     <label id="tags" class="clickable">
@@ -71,12 +72,12 @@ export default {
 
 <style scoped>
 #edit-icon {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 .manage-tags-link {
-  color: grey;
+  color: var(--color-text-secondary, grey);
 }
 .manage-tags-link:hover {
-  color: #0b6093;
+  color: var(--color-accent, #0b6093);
 }
 </style>

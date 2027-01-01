@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <Modal :model-value="modelValue" @update:model-value="$emit('update:modelValue', $event)">
     <template #header>
@@ -324,15 +325,15 @@ export default {
 
 <style scoped>
 .nav-tabs .nav-link {
-  color: #0056b3;
+  color: var(--color-accent, #0056b3);
   font-weight: 600;
 }
 .nav-tabs .nav-link.active {
-  color: #003d82;
+  color: var(--color-accent-hover, #003d82);
 }
 
 .share-row {
-  border-bottom: 1px solid #f1f3f5;
+  border-bottom: 1px solid var(--color-border, #f1f3f5);
 }
 .share-row:last-child {
   border-bottom: none;
@@ -342,9 +343,9 @@ export default {
   cursor: not-allowed;
   user-select: none;
   padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius, 0.25rem);
 }
 .role-control:hover {
-  background-color: #f1f3f5;
+  background-color: var(--color-surface-alt, #f1f3f5);
 }
 </style>

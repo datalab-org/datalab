@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <Navbar />
   <div v-if="!canAccessAdminPage" class="error-message">
@@ -59,9 +60,9 @@ export default {
   align-items: center;
   padding: 1em;
   margin: 1em;
-  background-color: #ffe6e6;
-  border: 1px solid #ff9999;
-  border-radius: 5px;
+  background-color: var(--color-danger-background, #ffe6e6);
+  border: 1px solid var(--color-danger, #ff9999);
+  border-radius: var(--radius, 5px);
 }
 .error-text {
   margin: 0;
