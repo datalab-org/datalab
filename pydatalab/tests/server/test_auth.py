@@ -362,7 +362,7 @@ def test_magic_link_is_single_use(unauthenticated_session_client, app, database)
 
     response = unauthenticated_session_client.post("/login/email", json={"token": token})
     assert response.status_code == 400
-    assert "Token not found" in response.json["message"]
+    assert "already been used or is not valid" in response.json["message"]
     database.users.delete_one({"_id": user["_id"]})
 
 

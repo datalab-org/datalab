@@ -123,7 +123,7 @@ def test_magic_link_token_errors(unauthenticated_client, database):
     for body, message in (
         ({}, "Token not provided"),
         ({"token": {"$ne": None}}, "Token not provided"),
-        ({"token": "unknown"}, "Token not found"),
+        ({"token": "unknown"}, "This link has already been used or is not valid"),
         ({"token": expired}, "Token expired"),
         ({"token": wrong_key}, "Token is not valid"),
         ({"token": no_expiry}, "Token is not valid"),

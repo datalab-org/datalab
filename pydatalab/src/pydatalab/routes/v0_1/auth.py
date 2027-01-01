@@ -45,6 +45,9 @@ belong to a real person."""
 OAUTH_NEXT_SESSION_KEY_PREFIX = "oauth_next_"
 OAUTH_NEXT_MAX_LENGTH = 2048
 REMEMBER_ME_SESSION_KEY = "remember_me"
+MAGIC_LINK_USED_MESSAGE = (
+    "This link has already been used or is not valid; please request a new one."
+)
 EMAIL_MAX_LENGTH = 254
 """The maximum length of an email address that can receive mail (RFC 5321)."""
 
@@ -1142,7 +1145,7 @@ def email_logged_in():
         raise BadRequest("Token not provided")
 
     if not flask_mongo.db.magic_links.find_one({"jwt": token}):
-        raise BadRequest("Token not found, please request a new one.")
+        raise BadRequest(MAGIC_LINK_USED_MESSAGE)
 
     try:
         data = jwt.decode(
@@ -1182,7 +1185,7 @@ def email_logged_in():
 
     # Emailed links can only be used once; test users' tokens can be reused until they expire
     if channel == "email" and not flask_mongo.db.magic_links.find_one_and_delete({"jwt": token}):
-        raise BadRequest("Token not found, please request a new one.")
+        raise BadRequest(MAGIC_LINK_USED_MESSAGE)
 
     # A magic link always logs in as the owner of the email; log out any current user
     # so that the email is never attached to their account as a new identity
