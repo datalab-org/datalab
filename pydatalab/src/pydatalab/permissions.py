@@ -42,6 +42,10 @@ class AccessToken(Key):
     refcode: str
     """The reference code of the access key"""
 
+    item_immutable_id: PyObjectId | None = None
+    """The database ID of the item that the token was issued for. Tokens issued before this
+    field was added do not have one."""
+
     active: bool
     """whether the access key is active"""
 
@@ -187,9 +191,34 @@ def exclude_api_key(func):
     return wrapped_route
 
 
+def access_tokens_query(item: dict) -> dict[str, Any]:
+    """Return a query for the active access tokens that belong to the given stored item.
+
+    A token must have been issued for this particular item, not only for its refcode.
+    Tokens that do not record the database ID of their item are matched by refcode,
+    unless they are older than the item and so must have been issued for another one.
+
+    Args:
+        item: The stored item, with at least its `_id` and `refcode`
+
+    Returns:
+        A MongoDB query for the `api_keys` collection
+
+    """
+    return {
+        "type": "access_token",
+        "active": True,
+        "refcode": item["refcode"],
+        "$or": [
+            {"item_immutable_id": item["_id"]},
+            {"item_immutable_id": None, "created_at": {"$gte": item["_id"].generation_time}},
+        ],
+    }
+
+
 def check_access_token(refcode: str, token: str | None = None) -> bool:
     """Check whether the provided access token exists in the get_database
-    and corresponds to the relevant refcode.
+    and was issued for the item that has the relevant refcode.
 
     Returns:
         Whether or not the token can read the item.
@@ -205,8 +234,12 @@ def check_access_token(refcode: str, token: str | None = None) -> bool:
 
         token_hash = sha512(token.encode("utf-8")).hexdigest()
 
+        item = flask_mongo.db.items.find_one({"refcode": refcode}, {"refcode": 1})
+        if not item:
+            return False
+
         access_token_doc = flask_mongo.db.api_keys.find_one(
-            {"token": token_hash, "refcode": refcode, "active": True, "type": "access_token"}
+            {"token": token_hash, **access_tokens_query(item)}
         )
 
         if access_token_doc and access_token_doc["expires_at"] is not None:

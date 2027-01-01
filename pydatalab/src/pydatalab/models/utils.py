@@ -1,6 +1,6 @@
 import datetime
-import random
 import re
+import secrets
 import string
 from collections.abc import Callable, Iterator
 from enum import Enum
@@ -339,7 +339,8 @@ class RefCodeFactory:
 
 
 def random_uppercase(length: int = 6):
-    return "".join(random.choices(string.ascii_uppercase, k=length))  # noqa: S311
+    """Return a random string of uppercase letters that cannot be predicted from earlier ones."""
+    return "".join(secrets.choice(string.ascii_uppercase) for _ in range(length))
 
 
 class RandomAlphabeticalRefcodeFactory(RefCodeFactory):

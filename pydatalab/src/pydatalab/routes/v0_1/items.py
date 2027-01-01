@@ -65,6 +65,7 @@ from pydatalab.permissions import (
     INVENTORY_TYPES,
     AccessToken,
     access_token_or_active_users,
+    access_tokens_query,
     active_users_or_get_only,
     can_assign_groups,
     check_access_token,
@@ -1132,6 +1133,7 @@ def issue_physical_token(refcode: str):
     access_document = AccessToken(
         token=sha512(token.encode("utf-8")).hexdigest(),
         refcode=refcode,
+        item_immutable_id=current_item["_id"],
         user=ObjectId(current_user.id),
         active=True,
         created_at=datetime.datetime.now(tz=datetime.timezone.utc),
@@ -2129,7 +2131,7 @@ def get_access_token_info(refcode: str):
         raise NotFound
 
     existing_token = flask_mongo.db.api_keys.find_one(
-        {"refcode": refcode, "active": True, "type": "access_token"},
+        access_tokens_query(current_item),
         {"token": 1, "created_at": 1, "user": 1},
     )
 
