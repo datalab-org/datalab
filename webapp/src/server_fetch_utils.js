@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // utility functions to deal with fetch server calls
 // all code using fetch should be collected into this file
 
@@ -712,6 +713,11 @@ export async function requestMagicLink(email_address, remember = false) {
       });
       return err;
     });
+}
+
+/** Sign in, or verify an email address, with the token of an emailed link. */
+export function redeemMagicLink(token) {
+  return fetch_post(`${API_URL}/login/email`, { token });
 }
 
 export function searchUsers(query, nresults = 100) {

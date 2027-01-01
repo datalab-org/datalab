@@ -4,6 +4,8 @@ with their local accounts.
 
 """
 
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import datetime
 import os
 import re
@@ -13,11 +15,10 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import jwt
 from bson import ObjectId
-from flask import Blueprint, Response, g, jsonify, redirect, request, session
+from flask import Blueprint, Response, g, jsonify, redirect, render_template, request, session
 from flask_dance.consumer import OAuth2ConsumerBlueprint, oauth_authorized, oauth_before_login
 from flask_login import current_user, login_user, logout_user
 from flask_login.utils import LocalProxy
-from markupsafe import escape
 from pymongo.errors import DuplicateKeyError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, Unauthorized
 
@@ -25,7 +26,7 @@ from pydatalab.config import CONFIG
 from pydatalab.errors import UserRegistrationForbidden
 from pydatalab.feature_flags import FEATURE_FLAGS
 from pydatalab.logger import LOGGER, mask_email, mask_emails_in_text
-from pydatalab.login import get_by_id, require_opened_as_page
+from pydatalab.login import get_by_id
 from pydatalab.models.people import AccountStatus, Identity, IdentityType, Person
 from pydatalab.mongo import flask_mongo, insert_pydantic_model_fork_safe
 from pydatalab.permissions import ApiKey, authenticate, exclude_api_key
@@ -44,6 +45,9 @@ belong to a real person."""
 OAUTH_NEXT_SESSION_KEY_PREFIX = "oauth_next_"
 OAUTH_NEXT_MAX_LENGTH = 2048
 REMEMBER_ME_SESSION_KEY = "remember_me"
+MAGIC_LINK_USED_MESSAGE = (
+    "This link has already been used or is not valid; please request a new one."
+)
 EMAIL_MAX_LENGTH = 254
 """The maximum length of an email address that can receive mail (RFC 5321)."""
 
@@ -995,28 +999,51 @@ def _send_magic_link_email(email: str, token: str, purpose: str = "authorize") -
         raise RuntimeError("Cannot send magic link emails without `APP_URL` configured.")
 
     app_url = CONFIG.APP_URL.rstrip("/")
-    link = f"{app_url}?token={token}"
+    # The token is passed in the URL fragment, which browsers do not send to servers
+    link = f"{app_url}/login/confirm#token={token}"
     instance_url = re.sub(r"^https?://", "", app_url)
 
     if purpose == "authorize":
         user = find_user_with_identity(email, IdentityType.EMAIL, verify=False, verified_only=True)
         if user is not None:
             subject = "datalab Sign-in Magic Link"
-            body = f"Click the link below to sign-in to the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
+            button_label = "Sign in"
+            intro = (
+                f"Click the link below to sign in to the datalab instance at {instance_url} "
+                f"as {email}:"
+            )
         else:
             subject = "datalab Registration Magic Link"
-            body = f"Click the link below to register for the datalab instance at {instance_url}:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
+            button_label = "Register"
+            intro = (
+                f"Click the link below to register for the datalab instance at {instance_url} "
+                f"as {email}:"
+            )
 
     elif purpose == "verify":
         subject = "datalab Email Address Verification"
-        body = f"Click the link below to verify your email address for your account on the datalab instance at {instance_url}, while signed in to that account:\n\n{link}\n\nThis link is single-use and will expire in 1 hour.\n\n{_unrequested_link_notice()}"
+        button_label = "Verify email address"
+        intro = (
+            "Click the link below to verify your email address for your account on the datalab "
+            f"instance at {instance_url}, while signed in to that account:"
+        )
 
     else:
         LOGGER.critical("Unknown purpose %s for magic link email", purpose)
         raise RuntimeError("Unknown error occurred")
 
+    context = {
+        "subject": subject,
+        "intro": intro,
+        "button_label": button_label,
+        "link": link,
+        "notice": _unrequested_link_notice(),
+    }
+    body = render_template("emails/link_email.txt", **context)
+    html = render_template("emails/link_email.html", **context)
+
     try:
-        send_mail(email, subject, body)
+        send_mail(email, subject, body, html=html)
     except Exception as exc:
         LOGGER.warning(
             "Failed to send email to %s: %s", mask_email(email), mask_emails_in_text(exc)
@@ -1094,61 +1121,31 @@ def _verify_contact_email(email: str, user_id: str | None) -> None:
     current_user.refresh()
 
 
-def _confirm_switch_user_page(email: str) -> tuple[str, dict[str, str]]:
-    """Returns a page (and its headers) that asks the current user whether to sign in as the
-    owner of `email` instead. The form is submitted to the URL of the login link itself.
-
-    """
-    stay_url = CONFIG.APP_URL or CONFIG.ROOT_PATH or "/"
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Switch account?</title></head>
-<body style="font-family: sans-serif; max-width: 40em; margin: 4em auto; padding: 0 1em">
-<h2>Switch account?</h2>
-<p>You are signed in as <strong>{escape(current_user.display_name or "another user")}</strong>.
-This link will sign you out, and sign you in as <strong>{escape(email)}</strong>.</p>
-<p>If you did not request this link, stay signed in to your current account.</p>
-<p><a href="{escape(stay_url)}">Stay signed in</a></p>
-<form method="post">
-<p><button type="submit">Switch to {escape(email)}</button></p>
-</form>
-</body>
-</html>
-"""
-    headers = {
-        "Content-Security-Policy": (
-            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
-        ),
-        "Cache-Control": "no-store",
-    }
-    return html, headers
-
-
-@EMAIL_BLUEPRINT.route("/email", methods=["GET", "POST"])
+@EMAIL_BLUEPRINT.route("/email", methods=["POST"])
 def email_logged_in():
-    """Endpoint for handling magic link authentication.
+    """Endpoint for handling magic link authentication, called by the web app once the user
+    has confirmed that they want to sign in (or has opened a verification link).
 
     - Checks the passed token for as valid JWT in the `magic_links` collection
     - If found, checks if the user with the decoded email exists in the user
     collection.
     - If not found, make the user account and verify their email address,
-    - If another user is already logged in, ask them to confirm the switch first; the
-    confirmation page repeats the request as a `POST`.
     - Authenticate the user for this session.
+
+    This must not be available as a `GET` request: anyone can share a link that logs in to
+    their own account, so opening one must not be enough to switch accounts.
 
     """
     if CONFIG.DISABLE_MAGIC_LINK_AUTH:
         raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
 
-    require_opened_as_page("Login links must be opened directly in the browser.")
-
-    args = request.args
-    token = args.get("token")
-    if not token:
+    request_json = request.get_json(silent=True)
+    token = request_json.get("token") if isinstance(request_json, dict) else None
+    if not token or not isinstance(token, str):
         raise BadRequest("Token not provided")
 
     if not flask_mongo.db.magic_links.find_one({"jwt": token}):
-        raise BadRequest("Token not found, please request a new one.")
+        raise BadRequest(MAGIC_LINK_USED_MESSAGE)
 
     try:
         data = jwt.decode(
@@ -1183,16 +1180,12 @@ def email_logged_in():
     # else's account
     if data.get("intent") == "verify":
         _verify_contact_email(email, data.get("user_id"))
-        if CONFIG.APP_URL:
-            return redirect(CONFIG.APP_URL, 307)
-        return _redirect_to_referer()
+        flask_mongo.db.magic_links.delete_one({"jwt": token})
+        return jsonify({"status": "success"}), 200
 
-    # Anyone can share a link that logs in to their own account, so never switch accounts
-    # without asking. Cross-origin `POST` requests are rejected for the whole app.
-    if current_user.is_authenticated and request.method != "POST":
-        link_user = find_user_with_identity(email, IdentityType.EMAIL, verified_only=True)
-        if link_user is None or str(link_user.immutable_id) != current_user.id:
-            return _confirm_switch_user_page(email)
+    # Emailed links can only be used once; test users' tokens can be reused until they expire
+    if channel == "email" and not flask_mongo.db.magic_links.find_one_and_delete({"jwt": token}):
+        raise BadRequest(MAGIC_LINK_USED_MESSAGE)
 
     # A magic link always logs in as the owner of the email; log out any current user
     # so that the email is never attached to their account as a new identity
@@ -1243,12 +1236,7 @@ def email_logged_in():
         verified_only=True,
     )
 
-    if request.method == "POST":
-        # The next page must be loaded with `GET`, and the referer is the confirmation page
-        return redirect(CONFIG.APP_URL or CONFIG.ROOT_PATH or "/", 303)
-    if CONFIG.APP_URL:
-        return redirect(CONFIG.APP_URL, 307)
-    return _redirect_to_referer()
+    return jsonify({"status": "success"}), 200
 
 
 @oauth_authorized.connect_via(OAUTH[IdentityType.GITHUB])

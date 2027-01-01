@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // ***********************************************
 // This example commands.js shows you how to
 // create various custom commands and overwrite
@@ -408,12 +409,10 @@ Cypress.Commands.add("loginViaTestMagicLink", (email = "test-user@datalab.test")
         `No login token for ${email}; is it in E2E_TEST_USERS in pydatalab/tasks.py?`,
       );
     }
-    // The API asks for confirmation before switching from another user
-    cy.clearAllCookies();
     cy.request({
-      method: "GET",
-      url: API_URL + `/login/email?token=${token}`,
-      followRedirect: false,
+      method: "POST",
+      url: API_URL + "/login/email",
+      body: { token },
       failOnStatusCode: false,
     }).then((response) => {
       if (response.status >= 400) {
