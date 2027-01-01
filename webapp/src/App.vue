@@ -1,7 +1,9 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- Keep the item tables alive so that navigating back to one from an item page is instant,
        rather than rebuilding the table for the full list. -->
-  <router-view v-slot="{ Component }">
+  <AwaitingApproval v-if="isAwaitingApproval" />
+  <router-view v-else v-slot="{ Component }">
     <keep-alive :include="['Samples', 'StartingMaterials', 'Collections', 'Equipment']">
       <component :is="Component" />
     </keep-alive>
@@ -10,6 +12,7 @@
 </template>
 
 <script>
+import AwaitingApproval from "@/components/AwaitingApproval.vue";
 import DialogContainer from "@/components/DialogContainer.vue";
 import {
   getApiConfig,
@@ -20,7 +23,18 @@ import {
 
 export default {
   components: {
+    AwaitingApproval,
     DialogContainer,
+  },
+  computed: {
+    // The API refuses all requests for data from unverified accounts, so show why in place of the
+    // page, other than for items that have been shared with an access token (`at`).
+    isAwaitingApproval() {
+      if (!this.$store.getters.getCurrentUserIsUnverified || this.$route.name === "login") {
+        return false;
+      }
+      return !(this.$route.name === "edit item" && this.$route.query.at);
+    },
   },
   async created() {
     await this.$router.isReady();

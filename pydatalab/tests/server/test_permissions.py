@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """A set of non-exhaustive tests for user permissions in different scenarios."""
 
 from hashlib import sha512
@@ -9,13 +10,54 @@ def test_unverified_user_permissions(unverified_client):
     """Test permissions for an unverified user."""
     client = unverified_client
     response = client.get("/samples/")
-    assert response.status_code == 200
+    assert response.status_code == 401
 
     response = client.post("/new-sample/", json={"type": "samples", "item_id": "test"})
     assert response.status_code == 401
 
     response = client.get("/starting-materials/")
+    assert response.status_code == 401
+
+    # The user can still see the status of their own account
+    response = client.get("/get-current-user/")
     assert response.status_code == 200
+    assert response.json["account_status"] == "unverified"
+
+
+def test_unverified_user_has_no_read_access(
+    client, unverified_client, database, unverified_user_id
+):
+    """Accounts that are awaiting approval cannot read anything, including inventory that is
+    open to all users, until they are activated."""
+    response = client.post(
+        "/new-sample/", json={"type": "starting_materials", "item_id": "open-inventory"}
+    )
+    assert response.status_code == 201, response.json
+    refcode = response.json["sample_list_entry"]["refcode"]
+
+    urls = (
+        f"/items/{refcode}",
+        "/get-item-data/open-inventory",
+        "/starting-materials/",
+        "/equipment/",
+        "/collections",
+        "/search-items/?query=open",
+        "/search/users/?query=test",
+        "/search/groups?query=demo",
+        "/item-graph",
+        "/info/stats",
+    )
+    for url in urls:
+        assert unverified_client.get(url).status_code == 401, url
+
+    database.users.update_one({"_id": unverified_user_id}, {"$set": {"account_status": "active"}})
+    try:
+        for url in urls:
+            assert unverified_client.get(url).status_code == 200, url
+    finally:
+        database.users.update_one(
+            {"_id": unverified_user_id}, {"$set": {"account_status": "unverified"}}
+        )
 
 
 def test_deactivated_user_permissions(deactivated_client):
@@ -291,7 +333,7 @@ def test_deactivated_manager_loses_managed_access(
         )
 
 
-def test_group_restricted_inventory(client, another_client, unverified_client, group_id):
+def test_group_restricted_inventory(client, another_client, ungrouped_client, group_id):
     """Inventory items are open to all by default, but can be restricted to groups,
     in which case group members can both read and edit them, and others cannot see them."""
     for item_type, list_endpoint in (
@@ -318,16 +360,16 @@ def test_group_restricted_inventory(client, another_client, unverified_client, g
         assert response.status_code == 200, response.json
 
         # Users outside the group cannot see the item at all
-        assert unverified_client.get(f"/items/{refcode}").status_code == 404
-        response = unverified_client.get(list_endpoint)
+        assert ungrouped_client.get(f"/items/{refcode}").status_code == 404
+        response = ungrouped_client.get(list_endpoint)
         assert response.status_code == 200
         assert item_id not in {item["item_id"] for item in response.json["items"]}
 
         # Removing the groups opens the item back up to everyone
         response = another_client.patch(f"/items/{refcode}/permissions", json={"groups": []})
         assert response.status_code == 200, response.json
-        assert unverified_client.get(f"/items/{refcode}").status_code == 200
-        response = unverified_client.get(list_endpoint)
+        assert ungrouped_client.get(f"/items/{refcode}").status_code == 200
+        response = ungrouped_client.get(list_endpoint)
         assert item_id in {item["item_id"] for item in response.json["items"]}
 
 
@@ -426,7 +468,7 @@ def test_shared_item_connections_to_inaccessible_items(client, another_client, g
 
 
 def test_inventory_group_membership(
-    client, admin_client, unverified_client, database, user_id, group_id
+    client, admin_client, ungrouped_client, database, user_id, group_id
 ):
     """Inventory items can only be newly assigned to groups that the user is a member of
     (unless they are an admin), whereas other items can still be shared with any group."""
@@ -506,7 +548,7 @@ def test_inventory_group_membership(
     )
     assert response.status_code == 201, response.json
     maintained_refcode = response.json["sample_list_entry"]["refcode"]
-    assert unverified_client.get(f"/items/{maintained_refcode}").status_code == 200
+    assert ungrouped_client.get(f"/items/{maintained_refcode}").status_code == 200
 
 
 def test_append_permissions_creators(client, another_client, user_id, another_user_id):
@@ -1161,7 +1203,7 @@ def _item_creator_ids(database, refcode):
 
 
 def test_empty_creators_cannot_orphan_item(
-    client, another_client, unverified_client, user_id, another_user_id, database
+    client, another_client, ungrouped_client, user_id, another_user_id, database
 ):
     """A collaborator sending an empty (or ID-less) creators list must not remove the
     original owner, nor themselves, and so must not make the item public."""
@@ -1174,7 +1216,7 @@ def test_empty_creators_cannot_orphan_item(
         json={"creators": [{"immutable_id": str(another_user_id)}]},
     )
     assert response.status_code == 200
-    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+    assert ungrouped_client.get(f"/items/{refcode}").status_code == 404
 
     for creators in ([], [{}], [{"immutable_id": None}]):
         response = another_client.patch(
@@ -1187,7 +1229,7 @@ def test_empty_creators_cannot_orphan_item(
         assert another_user_id in creator_ids, creators
 
         # The item has not become public
-        assert unverified_client.get(f"/items/{refcode}").status_code == 404, creators
+        assert ungrouped_client.get(f"/items/{refcode}").status_code == 404, creators
         assert client.get(f"/items/{refcode}").status_code == 200
         assert another_client.get(f"/items/{refcode}").status_code == 200
 
@@ -1196,11 +1238,11 @@ def test_empty_creators_cannot_orphan_item(
     assert response.status_code == 200
     assert _item_creator_ids(database, refcode) == [user_id]
     assert another_client.get(f"/items/{refcode}").status_code == 404
-    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+    assert ungrouped_client.get(f"/items/{refcode}").status_code == 404
 
 
 def test_empty_creators_cannot_orphan_collection(
-    client, another_client, unverified_client, user_id, another_user_id, database
+    client, another_client, ungrouped_client, user_id, another_user_id, database
 ):
     """A collaborator sending an empty creators list for a collection must not remove the
     original owner, nor expose the collection and its private items to other users."""
@@ -1225,8 +1267,8 @@ def test_empty_creators_cannot_orphan_collection(
     )
     assert response.status_code == 200, response.json
 
-    assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
-    assert unverified_client.get(f"/items/{refcode}").status_code == 404
+    assert ungrouped_client.get(f"/collections/{collection_id}").status_code == 404
+    assert ungrouped_client.get(f"/items/{refcode}").status_code == 404
 
     for creators in ([], [{}]):
         response = another_client.patch(
@@ -1239,8 +1281,8 @@ def test_empty_creators_cannot_orphan_collection(
         assert another_user_id in creator_ids, creators
 
         # Neither the collection nor its member item have become public
-        assert unverified_client.get(f"/collections/{collection_id}").status_code == 404
-        assert unverified_client.get(f"/items/{refcode}").status_code == 404
+        assert ungrouped_client.get(f"/collections/{collection_id}").status_code == 404
+        assert ungrouped_client.get(f"/items/{refcode}").status_code == 404
         assert client.get(f"/collections/{collection_id}").status_code == 200
 
 

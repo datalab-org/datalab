@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // utility functions to deal with fetch server calls
 // all code using fetch should be collected into this file
 
@@ -18,11 +19,12 @@ let currentUserCache = null;
 let currentUserPromise = null;
 
 /**
- * Waits for user info to finish loading and checks if user is authenticated.
+ * Waits for user info to finish loading and checks if user is authenticated, with an account
+ * that has been approved (the API refuses requests for data from unverified accounts).
  *
  *   if (!(await waitForUserAuth())) return;
  *
- * @returns {Promise<boolean>} Returns true if user is logged in, false otherwise
+ * @returns {Promise<boolean>} Returns true if user is logged in and approved, false otherwise
  */
 async function waitForUserAuth() {
   if (store.state.currentUserInfoLoading) {
@@ -51,7 +53,7 @@ async function waitForUserAuth() {
     });
   }
 
-  return store.getters.getCurrentUserID != null;
+  return store.getters.getCurrentUserID != null && !store.getters.getCurrentUserIsUnverified;
 }
 
 // ****************************************************************************

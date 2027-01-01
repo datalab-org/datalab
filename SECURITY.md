@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 # Security Policy
 
 *datalab* is typically used to store research data - much of it unpublished, some of it commercially or academically sensitive - on infrastructure operated by the research groups and consortia that use it.
@@ -54,7 +55,7 @@ Security fixes are typically issued for the **latest released minor version** on
 ### What the software enforces
 
 - **Authenticated access.** Users authenticate via OAuth (Microsoft, Google, ORCID, GitHub), magic-link email, or API keys.
-  Registration can be restricted by GitHub organisation membership or email domain, and accounts require admin activation by default. Administrative users are encouraged to authenticate through an identity provider with MFA enabled.
+  Registration can be restricted by GitHub organisation membership or email domain, and accounts require admin activation by default. Accounts that are awaiting activation cannot read or write any data. Administrative users are encouraged to authenticate through an identity provider with MFA enabled.
 - **Per-item and per-group permissions.** Every read and write is filtered by a permission query derived from the requesting user's identity, their group memberships, and any managed users.
   Items may inherit read access from collections they belong to; write access is never inherited.
   Inventory items (starting materials and equipment) are readable and editable by all users, unless restricted to one or more groups, in which case only members of those groups can access them.

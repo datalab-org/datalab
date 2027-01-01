@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import datetime
 from functools import wraps
 from hashlib import sha512
@@ -70,9 +71,25 @@ class ApiKey(Key):
     """The hash of the token"""
 
 
+def _account_status_allows_request() -> bool:
+    """Whether the status of the current user's account allows the current request.
+
+    Active accounts can make any request and deactivated accounts are read-only, whereas
+    accounts that have not yet been approved by an admin have no access at all.
+    """
+    if not current_user.is_authenticated:
+        return False
+
+    if current_user.account_status == AccountStatus.ACTIVE:
+        return True
+
+    return current_user.account_status == AccountStatus.DEACTIVATED and request.method == "GET"
+
+
 def active_users_or_get_only(func):
     """Decorator to ensure that only active user accounts can access the route,
     unless it is a GET-route, in which case deactivated accounts can also access it.
+    Accounts that are awaiting approval cannot access the route with any method.
     Now also allows read access with valid access tokens.
     """
 
@@ -92,13 +109,7 @@ def active_users_or_get_only(func):
             if token_valid:
                 return func(*args, **kwargs)
 
-        if (
-            current_user.is_authenticated
-            and (
-                current_user.account_status == AccountStatus.ACTIVE
-                or request.method in ("OPTIONS", "GET")
-            )
-        ) or request.method in ("OPTIONS",):
+        if request.method == "OPTIONS" or _account_status_allows_request():
             return func(*args, **kwargs)
 
         raise Unauthorized("Unauthorized")
@@ -127,13 +138,7 @@ def access_token_or_active_users(func):
             else:
                 raise Unauthorized("Invalid access token")
 
-        if (
-            current_user.is_authenticated
-            and (
-                current_user.account_status == AccountStatus.ACTIVE
-                or request.method in ("OPTIONS", "GET")
-            )
-        ) or request.method in ("OPTIONS",):
+        if request.method == "OPTIONS" or _account_status_allows_request():
             return func(*args, elevate_permissions=False, **kwargs)
 
         raise Unauthorized("Unauthorized")

@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 from __future__ import annotations
 
 from enum import Enum
@@ -100,7 +101,8 @@ class AccountStatus(str, Enum):
     """An account that has been verified and is active."""
 
     UNVERIFIED = "unverified"
-    """An account that has been created but not yet verified by the user."""
+    """An account that has been created but not yet approved by an admin. The user can log in and see
+    their own account, but cannot read or write any data."""
 
     DEACTIVATED = "deactivated"
     """The account is read-only, e.g., for a user who has left the group but still needs their data.
