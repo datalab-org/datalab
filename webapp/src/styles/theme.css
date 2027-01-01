@@ -809,7 +809,38 @@
   background-color: var(--color-surface);
 }
 
-/* Buttons in Bokeh plots */
+/* Controls and tables in Bokeh plots, which BokehJS styles for a light page */
+:root[data-theme] .bk-root {
+  font-family: var(--font-primary);
+}
+
+:root[data-theme] .bk-root .bk-input {
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border-color: var(--color-border-input);
+  border-radius: 0;
+}
+
+:root[data-theme] .bk-root .bk-menu,
+:root[data-theme] .bk-root .slick-header-column,
+:root[data-theme] .bk-root .slick-row:not(.selected) {
+  color: var(--color-text);
+  background-color: var(--color-surface);
+}
+
+:root[data-theme] .bk-root .bk-menu > :hover,
+:root[data-theme] .bk-root .bk-menu > .bk-active,
+:root[data-theme] .bk-root .slick-row.odd:not(.selected),
+:root[data-theme] .bk-root .slick-row .bk-cell-index {
+  color: var(--color-text);
+  background-color: var(--color-surface-alt);
+}
+
+:root[data-theme] .bk-root .slick-row.selected,
+:root[data-theme] .bk-root .slick-cell.selected {
+  background-color: var(--color-selected);
+}
+
 :root[data-theme] .bk-root .bk-btn-primary {
   color: var(--color-on-brand);
   background-color: var(--color-brand);
