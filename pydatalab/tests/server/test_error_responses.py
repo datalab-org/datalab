@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """Tests that failed requests return the standard JSON error body, with a client error
 status code where the request itself was at fault."""
 
