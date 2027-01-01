@@ -242,9 +242,7 @@ def _get_base_permissions(
         # Otherwise: treat admin as normal user (fall through)
 
     if elevate_permissions:
-        LOGGER.warning(
-            "Permissions check with elevated permissions, likely due to access token usage"
-        )
+        LOGGER.info("Permissions check with elevated permissions, likely due to access token usage")
         return {}
 
     no_group_perm = {
@@ -284,7 +282,11 @@ def _get_base_permissions(
             )
         if managed_users:
             managed_users = [u["_id"] for u in managed_users]
-            LOGGER.debug("Found managed users %s for user %s", managed_users, current_user.person)
+            LOGGER.debug(
+                "Found managed users %s for user %s",
+                managed_users,
+                current_user.person.immutable_id,
+            )
 
         # Create user permissions conditions related to their ownership of items and managed users
         user_perm_conditions = [

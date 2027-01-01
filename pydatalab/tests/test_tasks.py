@@ -287,3 +287,40 @@ def test_install_plugin_webapp_dependencies_runs_yarn_for_workspaces(tmp_path, m
     assert commands == [
         (["/usr/bin/yarn", "install", "--pure-lockfile"], {"cwd": src_path.parent, "check": True})
     ]
+
+
+@pytest.mark.parametrize(
+    "kwargs, preset, expected",
+    [
+        ({}, None, "1"),
+        ({"debug_logs": False}, None, None),
+        ({"debug_logs": False, "debug": True}, None, "1"),
+        ({}, "0", "0"),
+    ],
+)
+def test_serve_enables_debug_logs_by_default(tmp_path, monkeypatch, kwargs, preset, expected):
+    """`CONFIG.DEBUG` is off by default, so `dev.serve` turns on debug logs unless
+    disabled or already configured via `PYDATALAB_DEBUG`."""
+    import os
+
+    import pydatalab.main
+    from pydatalab.config import CONFIG
+
+    if preset is None:
+        monkeypatch.delenv("PYDATALAB_DEBUG", raising=False)
+    else:
+        monkeypatch.setenv("PYDATALAB_DEBUG", preset)
+    monkeypatch.setattr(tasks, "_load_dev_env", lambda: tmp_path / ".env")
+    monkeypatch.setattr(CONFIG, "APP_URL", CONFIG.APP_URL)
+
+    runs = []
+    monkeypatch.setattr(
+        pydatalab.main,
+        "create_app",
+        lambda **_: SimpleNamespace(run=lambda **run_kwargs: runs.append(run_kwargs)),
+    )
+
+    tasks.serve.body(None, **kwargs)
+
+    assert len(runs) == 1
+    assert os.environ.get("PYDATALAB_DEBUG") == expected
