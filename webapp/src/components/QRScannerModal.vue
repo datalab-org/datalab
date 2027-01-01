@@ -4,15 +4,40 @@
       <template #header>Scan QR Code</template>
       <template #body>
         <div v-if="modelValue" class="form-row">
-          <div v-if="decodedQRs != null">
-            <div>
-              Decoded QRs:
-              <ul>
-                <li v-for="qr in decodedQRs" :key="qr">
-                  <a :href="qr">{{ qr }}</a>
-                </li>
-              </ul>
-            </div>
+          <div v-if="decodedQRs != null" class="col">
+            <div class="mb-2">Decoded QRs:</div>
+            <ul class="list-group">
+              <li
+                v-for="{ text, isLink, warning } in scannedLinks"
+                :key="text"
+                class="list-group-item"
+              >
+                <div class="d-flex align-items-start">
+                  <font-awesome-icon
+                    :icon="isLink ? 'link' : 'qrcode'"
+                    fixed-width
+                    class="text-muted flex-shrink-0 mr-2 mt-1"
+                  />
+                  <!-- Long links are wrapped rather than cut off, so that users can check them -->
+                  <a v-if="isLink" :href="text" class="scanned-text">{{ text }}</a>
+                  <span v-else class="scanned-text">{{ text }}</span>
+                </div>
+                <div
+                  v-if="warning"
+                  class="alert alert-warning d-flex align-items-start mt-2 mb-0"
+                  role="alert"
+                  data-testid="scanned-link-warning"
+                >
+                  <font-awesome-icon icon="exclamation-triangle" class="flex-shrink-0 mr-2 mt-1" />
+                  <div>
+                    <strong>Check this link before opening it.</strong>
+                    <div class="small">
+                      {{ warning }} Only open it if you trust where the QR code came from.
+                    </div>
+                  </div>
+                </div>
+              </li>
+            </ul>
           </div>
           <div v-else>
             <div v-show="!cameraReady">
@@ -62,6 +87,7 @@
 
 <script>
 import Modal from "@/components/Modal.vue";
+import { checkScannedLink } from "@/scanned_links.js";
 import { QrcodeStream, QrcodeCapture } from "vue-qrcode-reader";
 export default {
   name: "QRScannerModal",
@@ -80,6 +106,11 @@ export default {
       cameraReady: false,
     };
   },
+  computed: {
+    scannedLinks() {
+      return this.decodedQRs.map((text) => ({ text, ...checkScannedLink(text) }));
+    },
+  },
   methods: {
     onDetect(detectedQRs) {
       // get all raw values from decoded QRs
@@ -90,3 +121,10 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+.scanned-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+</style>
