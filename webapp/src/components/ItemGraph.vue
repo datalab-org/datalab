@@ -1,5 +1,19 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div v-if="showOptions" class="sidebar ml-4">
+    <div class="mb-2">
+      <input
+        id="graph-filter"
+        v-model="filterText"
+        type="search"
+        class="form-control"
+        placeholder="Filter by refcode, name or type"
+        aria-label="Filter graph"
+      />
+      <small v-if="filterText.trim()" class="text-muted">
+        {{ matchCount ? `${matchCount} match${matchCount == 1 ? "" : "es"}` : "no matches" }}
+      </small>
+    </div>
     <button
       class="btn btn-default options-button mb-2"
       @click="optionsDisplayed = !optionsDisplayed"
@@ -268,6 +282,9 @@ export default {
       showLabels: this.defaultShowLabels,
       showBlocks: this.defaultShowBlocks,
       layoutIsRunning: true,
+      filterText: "",
+      matchCount: 0,
+      filterTimeout: null,
     };
   },
 
@@ -286,16 +303,11 @@ export default {
       this.cy && this.cy.style(this.buildStylesheet());
     },
     showBlocks() {
-      const blockNodes = this.cy.$('node[type = "blocks"]');
-      const blockEdges = blockNodes.connectedEdges();
-      if (this.showBlocks) {
-        blockNodes.show();
-        blockEdges.show();
-      } else {
-        blockNodes.hide();
-        blockEdges.hide();
-      }
-      this.updateAndRunLayout();
+      this.applyVisibility();
+    },
+    filterText() {
+      clearTimeout(this.filterTimeout);
+      this.filterTimeout = setTimeout(() => this.applyVisibility(), 300);
     },
   },
   mounted() {
@@ -311,6 +323,7 @@ export default {
     }
   },
   beforeUnmount() {
+    clearTimeout(this.filterTimeout);
     this.stopLayout();
     if (this.cy) {
       this.cy.destroy();
@@ -331,6 +344,43 @@ export default {
       if (this.removedNodeData && this.removedNodeData[id]) {
         this.removedNodeData[id].restore();
         delete this.removedNodeData[id];
+        if (this.filterText.trim()) {
+          this.applyVisibility();
+        }
+      }
+    },
+    // Single place that decides which nodes are shown: hides block nodes unless
+    // requested, and with a filter, shows only matching nodes and their neighbours.
+    applyVisibility() {
+      if (!this.cy) {
+        return;
+      }
+      let candidates = this.cy.nodes();
+      if (!this.showBlocks) {
+        candidates = candidates.filter('[type != "blocks"]');
+      }
+      this.cy.nodes().removeClass("filter-match");
+
+      let visible = candidates;
+      const query = this.filterText.trim().toLowerCase();
+      if (query) {
+        const matched = candidates.filter((node) =>
+          ["id", "name", "type"].some((key) =>
+            String(node.data(key) ?? "")
+              .toLowerCase()
+              .includes(query),
+          ),
+        );
+        matched.addClass("filter-match");
+        this.matchCount = matched.length;
+        visible = matched.union(matched.neighborhood("node")).intersection(candidates);
+      }
+
+      this.cy.elements().hide();
+      visible.show();
+      visible.edgesWith(visible).show();
+      if (visible.nonempty()) {
+        this.updateAndRunLayout();
       }
     },
     updateAndRunLayout() {
@@ -399,6 +449,15 @@ export default {
         },
         // Without labels, only the hovered node is labelled (by name).
         ...(this.showLabels ? [] : [{ selector: "node", style: { label: "" } }]),
+        {
+          // halo around nodes matching the text filter
+          selector: "node.filter-match",
+          style: {
+            "underlay-color": "#f0ad4e",
+            "underlay-opacity": 0.6,
+            "underlay-padding": 8,
+          },
+        },
         {
           selector: "node.hovered",
           style: {
@@ -475,13 +534,6 @@ export default {
         layout: { name: "preset" },
       });
 
-      // Toggle hide block nodes
-      if (!this.showBlocks) {
-        const blockNodes = this.cy.$('node[type = "blocks"]');
-        blockNodes.hide();
-        blockNodes.connectedEdges().hide();
-      }
-
       this.cy.on("layoutstart", () => {
         this.layoutIsRunning = true;
       });
@@ -490,10 +542,11 @@ export default {
         this.layoutIsRunning = false;
         // Once the layout has settled, fit the whole graph within the container
         // box (with a little padding) so nothing overflows the visible area.
-        this.cy.fit(undefined, 20);
+        this.cy.fit(this.cy.elements(":visible"), 20);
       });
 
-      this.updateAndRunLayout();
+      // hides block nodes and applies any active filter, then runs the layout
+      this.applyVisibility();
 
       // tapdragover and tapdragout are mouseover and mouseout events
       // that also work with touch screens; the look is in the stylesheet
