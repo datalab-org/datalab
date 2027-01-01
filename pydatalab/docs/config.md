@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Server configuration
 
 This document describes the different options for configuring a *datalab*
@@ -156,6 +158,9 @@ The email addresses that are allowed to sign up can be restricted by domain/subd
 
 If SMTP settings are required for notification emails but email magic-link sign-in should be disabled, set [`DISABLE_MAGIC_LINK_AUTH`][pydatalab.config.ServerConfig.DISABLE_MAGIC_LINK_AUTH] to `true`.
 This hides email authentication from the advertised authentication mechanisms and rejects direct requests to generate or consume magic links.
+
+Each emailed link can be used once, within an hour and from any device.
+It opens a page of the web app that shows which account it is for, and only signs in once the user confirms.
 
 When a user adds a contact email to their profile, a verification link is sent to that address, which should be opened while signed in to the same account.
 Once verified, the address can also be used to sign in to that account with a magic link.

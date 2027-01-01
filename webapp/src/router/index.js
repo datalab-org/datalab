@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import { createRouter, createWebHistory } from "vue-router";
 import Samples from "../views/Samples.vue";
 import Equipment from "../views/Equipment.vue";
@@ -33,6 +34,12 @@ const routes = [
     name: "login",
     alias: "/next/login",
     component: Login,
+  },
+  {
+    // Opened by emailed links, with the token in the URL fragment
+    path: "/login/confirm",
+    name: "confirm login",
+    component: () => import("../views/EmailSignIn.vue"),
   },
   {
     path: "/equipment",
@@ -110,7 +117,9 @@ const router = createRouter({
 
 router.beforeEach(async (to, from, next) => {
   if (to.query.token) {
-    window.location.href = API_URL + "/login/email?token=" + to.query.token;
+    // Older emailed links have the token in the query string
+    const hash = `#${new URLSearchParams({ token: to.query.token })}`;
+    next({ name: "confirm login", hash, replace: true });
     return;
   }
 
@@ -121,7 +130,7 @@ router.beforeEach(async (to, from, next) => {
   // so that sharing links work; the API will reject the request if the token is invalid.
   const hasItemAccessToken = to.name === "edit item" && Boolean(to.query.at);
 
-  if (!user && to.name !== "login" && !hasItemAccessToken) {
+  if (!user && !["login", "confirm login"].includes(to.name) && !hasItemAccessToken) {
     next({ name: "login", query: { next: to.fullPath } });
     return;
   }

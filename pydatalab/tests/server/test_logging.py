@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 """Tests for the per-request access log lines, request IDs and log context
 (user ID, background task fields) as rendered by the JSON log formatter."""
 
@@ -208,8 +210,8 @@ def test_magic_link_log_lines_mask_email(unauthenticated_client, app, database, 
         assert len(outbox) == 1
 
     token = database.magic_links.find_one({"email": email})["jwt"]
-    response = unauthenticated_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+    response = unauthenticated_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     lines = debug_json_logs()
     assert email not in json.dumps(lines)

@@ -1,0 +1,10 @@
+{#- This file was edited with the assistance of an AI model and requires human review from the contributor. -#}
+{#- Plain-text body of emails with a single action link (sign-in and verification); see
+    `pydatalab.routes.v0_1.auth._send_magic_link_email`. -#}
+{{ intro }}
+
+{{ link }}
+
+This link is single-use and will expire in 1 hour.
+
+{{ notice }}

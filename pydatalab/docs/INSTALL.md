@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Installation
 
 *datalab* is intended to be deployed on a persistent server accessible on the web that can act as a data management platform
@@ -258,8 +260,9 @@ There are two approaches to authentication when developing *datalab* features lo
    uv run invoke dev.list-test-users
    ```
 
-   Each link is a login token (valid for one hour), minted directly instead of
-   being sent by email, pointing at `PYDATALAB_APP_URL`. Open each link in a
+   Each link is a login token (valid, and reusable, for one hour), minted directly
+   instead of being sent by email, pointing at `PYDATALAB_APP_URL`. Open each link
+   and confirm that you want to sign in, using a
    separate private browser window to test roles, groups and permissions as
    several users at once. The server only accepts these links for `@datalab.test`
    users; as this domain cannot receive email, they cannot be used to log in as a

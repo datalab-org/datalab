@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 """Tests that failed requests return the standard JSON error body, with a client error
 status code where the request itself was at fault."""
 
@@ -118,14 +120,16 @@ def test_magic_link_token_errors(unauthenticated_client, database):
     wrong_key = store("a-different-secret-key-" * 4, exp=now + hour)
     no_expiry = store(CONFIG.SECRET_KEY)
 
-    for url, message in (
-        ("/login/email", "Token not provided"),
-        ("/login/email?token=unknown", "Token not found"),
-        (f"/login/email?token={expired}", "Token expired"),
-        (f"/login/email?token={wrong_key}", "Token is not valid"),
-        (f"/login/email?token={no_expiry}", "Token is not valid"),
+    for body, message in (
+        ({}, "Token not provided"),
+        ({"token": {"$ne": None}}, "Token not provided"),
+        ({"token": "unknown"}, "Token not found"),
+        ({"token": expired}, "Token expired"),
+        ({"token": wrong_key}, "Token is not valid"),
+        ({"token": no_expiry}, "Token is not valid"),
     ):
-        _assert_error(unauthenticated_client.get(url), 400, "BadRequest", message)
+        response = unauthenticated_client.post("/login/email", json=body)
+        _assert_error(response, 400, "BadRequest", message)
 
 
 def test_request_body_size_limits(app, client, unauthenticated_client, monkeypatch):

@@ -1,3 +1,5 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+
 import datetime
 import time
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ from pydatalab.routes.v0_1.auth import (
     _generate_and_store_token,
     _is_safe_oauth_next_path,
     _oauth_next_session_key,
+    _redirect_to_referer,
     redirect_to_ui,
     store_oauth_next_path,
 )
@@ -134,8 +137,8 @@ def test_magic_link_account_creation(unauthenticated_client, app, database):
     assert "jwt" in doc
 
     with app.extensions["mail"].record_messages() as outbox:
-        response = unauthenticated_client.get(f"/login/email?token={doc['jwt']}")
-        assert response.status_code == 307
+        response = unauthenticated_client.post("/login/email", json={"token": doc["jwt"]})
+        assert response.status_code == 200
         new_user = database.users.find_one({"contact_email": "test@datalab-org.io"})
         assert new_user
         assert new_user["account_status"] == "unverified"
@@ -227,7 +230,7 @@ def test_magic_link_auth_can_be_disabled(unauthenticated_client, app, database, 
         assert len(outbox) == 0
         assert database.magic_links.count_documents({}) == 0
 
-        response = unauthenticated_client.get("/login/email?token=unused")
+        response = unauthenticated_client.post("/login/email", json={"token": "unused"})
         assert response.status_code == 403
         assert (
             response.json["message"]
@@ -254,8 +257,8 @@ def test_magic_link_remember_me(unauthenticated_client, app, database, remember)
         assert response.status_code == 200
 
         doc = database.magic_links.find_one()
-        response = unauthenticated_client.get(f"/login/email?token={doc['jwt']}")
-        assert response.status_code == 307
+        response = unauthenticated_client.post("/login/email", json={"token": doc["jwt"]})
+        assert response.status_code == 200
 
     cookies = [c for c in response.headers.getlist("Set-Cookie") if c.startswith("session=")]
     assert len(cookies) == 1
@@ -275,11 +278,8 @@ def test_magic_link_for_new_email_does_not_attach_to_current_user(
         token = _generate_and_store_token(email, intent="register")
 
     with app.extensions["mail"].record_messages():
-        response = session_client.get(f"/login/email?token={token}")
-        assert response.status_code == 200
-        assert not database.users.find_one({"identities.identifier": email})
-        response = session_client.post(f"/login/email?token={token}")
-    assert response.status_code == 303
+        response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     new_user = database.users.find_one({"identities.identifier": email})
@@ -291,8 +291,8 @@ def test_magic_link_for_new_email_does_not_attach_to_current_user(
 
 
 def test_magic_link_switches_logged_in_user(session_client, app, database, user_id):
-    """Following a login link for another user's email while logged in should ask for
-    confirmation, then log in as that user, without modifying either account."""
+    """Following a login link for another user's email while logged in should log in
+    as that user once confirmed, without modifying either account."""
     email = "existing-identity@datalab-org.io"
     other_user_id = ObjectId()
     database.users.insert_one(
@@ -308,32 +308,18 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
     with app.app_context():
         token = _generate_and_store_token(email, intent="login")
 
+    # Opening the link is not enough, and other sites cannot confirm on behalf of the user
     response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 200
-    assert email in response.text
-    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-    with session_client.session_transaction() as sess:
-        assert sess["_user_id"] == str(user_id)
-
-    # Other sites cannot confirm on behalf of the user
+    assert response.status_code == 405
     response = session_client.post(
-        f"/login/email?token={token}", headers={"Origin": "https://other.example.org"}
+        "/login/email", json={"token": token}, headers={"Origin": "https://other.example.org"}
     )
     assert response.status_code == 403
     with session_client.session_transaction() as sess:
         assert sess["_user_id"] == str(user_id)
 
-    # As sent by the form on the confirmation page
-    response = session_client.post(
-        f"/login/email?token={token}",
-        headers={
-            "Origin": "http://localhost",
-            "Referer": f"http://localhost/login/email?token={token}",
-            "Sec-Fetch-Dest": "document",
-        },
-    )
-    assert response.status_code == 303
-    assert "token" not in response.headers["Location"]
+    response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     assert not database.users.find_one({"_id": user_id, "identities.identifier": email})
     assert database.users.count_documents({"identities.identifier": email}) == 1
@@ -341,20 +327,6 @@ def test_magic_link_switches_logged_in_user(session_client, app, database, user_
         assert sess["_user_id"] == str(other_user_id)
 
     database.users.delete_one({"_id": other_user_id})
-
-
-@pytest.mark.parametrize("destination", ["image", "iframe", "empty", "script"])
-def test_magic_link_must_be_opened_as_page(session_client, app, user_id, destination):
-    """Links that are loaded by another page must not change who is logged in."""
-    with app.app_context():
-        token = _generate_and_store_token("another-identity@datalab-org.io", intent="register")
-
-    response = session_client.get(
-        f"/login/email?token={token}", headers={"Sec-Fetch-Dest": destination}
-    )
-    assert response.status_code == 403
-    with session_client.session_transaction() as sess:
-        assert sess["_user_id"] == str(user_id)
 
 
 @pytest.mark.parametrize("destination", ["image", "iframe", "empty", "script"])
@@ -372,38 +344,26 @@ def test_logout_must_be_opened_as_page(session_client, user_id, destination):
         assert "_user_id" not in sess
 
 
-def test_magic_link_opened_as_page(unauthenticated_session_client, app, database, user_id):
-    email = "opened-as-page@datalab-org.io"
-    database.users.update_one(
-        {"_id": user_id},
-        {
-            "$push": {
-                "identities": {
-                    "identity_type": "email",
-                    "identifier": email,
-                    "name": email,
-                    "verified": True,
-                }
-            }
-        },
-    )
+def test_magic_link_is_single_use(unauthenticated_session_client, app, database):
+    email = "single-use@datalab-org.io"
     with app.app_context():
-        token = _generate_and_store_token(email, intent="login")
-    try:
-        response = unauthenticated_session_client.get(
-            f"/login/email?token={token}", headers={"Sec-Fetch-Dest": "document"}
-        )
-        assert response.status_code == 307
-        with unauthenticated_session_client.session_transaction() as sess:
-            assert sess["_user_id"] == str(user_id)
+        token = _generate_and_store_token(email, intent="register")
 
-        # No confirmation is needed to log in to the same account again
-        response = unauthenticated_session_client.get(f"/login/email?token={token}")
-        assert response.status_code == 307
-    finally:
-        database.users.update_one(
-            {"_id": user_id}, {"$pull": {"identities": {"identifier": email}}}
-        )
+    # Opening the link (e.g., by a link scanner) does not use it up
+    response = unauthenticated_session_client.get(f"/login/email?token={token}")
+    assert response.status_code == 405
+
+    with app.extensions["mail"].record_messages():
+        response = unauthenticated_session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
+    user = database.users.find_one({"identities.identifier": email})
+    with unauthenticated_session_client.session_transaction() as sess:
+        assert sess["_user_id"] == str(user["_id"])
+
+    response = unauthenticated_session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 400
+    assert "Token not found" in response.json["message"]
+    database.users.delete_one({"_id": user["_id"]})
 
 
 # ──────────────────────────────────────────────
@@ -898,24 +858,18 @@ def test_microsoft_login_bad_api_response(database, app):
         (None, "/"),
     ],
 )
-def test_magic_link_redirect_without_app_url_strips_token(
-    unauthenticated_client, app, monkeypatch, referer, expected_location
-):
-    """Without `APP_URL`, the magic-link login redirects back to the referer, which
-    must not include the token, otherwise the UI redirects back to the API in a loop
-    (see #2067)."""
+def test_redirect_to_referer_strips_token(app, monkeypatch, referer, expected_location):
+    """Without `APP_URL`, logins (now only via OAuth, as magic links require `APP_URL`)
+    redirect back to the referer, which must not include any `token`, otherwise the UI
+    could redirect back to the API in a loop (see #2067)."""
     from pydatalab import config
 
     monkeypatch.setattr(config.CONFIG, "APP_URL", None)
     monkeypatch.setattr(config.CONFIG, "ROOT_PATH", "/")
 
-    email = f"redirect-loop-{ObjectId()}@datalab-org.io"
-    with app.app_context():
-        token = _generate_and_store_token(email, intent="register")
-
     headers = {"Referer": referer} if referer else {}
-    with app.extensions["mail"].record_messages():
-        response = unauthenticated_client.get(f"/login/email?token={token}", headers=headers)
+    with app.test_request_context("/", headers=headers):
+        response = _redirect_to_referer()
     assert response.status_code == 307
     assert response.location == expected_location
 
@@ -940,7 +894,7 @@ def test_magic_link_login_only(unauthenticated_client, app, database, monkeypatc
     # Tokens issued before the setting was changed should not create accounts either
     with app.app_context():
         token = _generate_and_store_token("new-user@datalab-org.io", intent="register")
-    response = unauthenticated_client.get(f"/login/email?token={token}")
+    response = unauthenticated_client.post("/login/email", json={"token": token})
     assert response.status_code == 403
     assert database.users.find_one({"contact_email": "new-user@datalab-org.io"}) is None
 
@@ -1276,8 +1230,8 @@ def test_unverified_contact_email_does_not_grant_magic_link_login(
     with app.app_context():
         token = _generate_and_store_token(victim_email, intent="register")
     with app.extensions["mail"].record_messages():
-        response = unauthenticated_session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307
+        response = unauthenticated_session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200
 
     victim = database.users.find_one({"identities.identifier": victim_email})
     assert victim["_id"] != user_id
@@ -1326,7 +1280,7 @@ def test_unverified_contact_email_does_not_bypass_login_only(
 
     with app.app_context():
         token = _generate_and_store_token(victim_email, intent="login")
-    response = unauthenticated_client.get(f"/login/email?token={token}")
+    response = unauthenticated_client.post("/login/email", json={"token": token})
     assert response.status_code == 403
     # Following the link proves ownership of the email, so the other account's unverified
     # claim is released even though no account can be registered for it
@@ -1366,7 +1320,7 @@ def test_verification_link_requires_requesting_account_session(
     app.test_client_class = FlaskClient
 
     # Following the link while logged out does not verify the email
-    response = app.test_client().get(f"/login/email?token={token}")
+    response = app.test_client().post("/login/email", json={"token": token})
     assert response.status_code == 403, response.get_data(as_text=True)
     assert not is_verified()
 
@@ -1374,13 +1328,13 @@ def test_verification_link_requires_requesting_account_session(
     other_client = app.test_client()
     with other_client.session_transaction() as sess:
         sess["_user_id"] = str(another_user_id)
-    response = other_client.get(f"/login/email?token={token}")
+    response = other_client.post("/login/email", json={"token": token})
     assert response.status_code == 403, response.get_data(as_text=True)
     assert not is_verified()
 
     # Following it as the requesting account verifies the email
-    response = session_client.get(f"/login/email?token={token}")
-    assert response.status_code == 307, response.get_data(as_text=True)
+    response = session_client.post("/login/email", json={"token": token})
+    assert response.status_code == 200, response.get_data(as_text=True)
     assert is_verified()
 
 
@@ -1404,7 +1358,7 @@ def test_verification_link_without_user_id_is_rejected(
     )
     with app.app_context():
         token = _generate_and_store_token(email, intent="verify")
-    response = session_client.get(f"/login/email?token={token}")
+    response = session_client.post("/login/email", json={"token": token})
     assert response.status_code == 400
     assert database.users.find_one(
         {"_id": user_id, "identities": {"$elemMatch": {"identifier": email, "verified": False}}}
@@ -1481,7 +1435,7 @@ def test_magic_link_ignores_claim_made_after_release(
         with app.app_context():
             token = _generate_and_store_token(victim_email, intent="register")
         with app.extensions["mail"].record_messages():
-            return unauthenticated_session_client.get(f"/login/email?token={token}")
+            return unauthenticated_session_client.post("/login/email", json={"token": token})
 
     # The claim blocks the creation of the owner's account (identities are unique across
     # users), but must not log them in to the claimant's account nor verify the claim
@@ -1498,7 +1452,7 @@ def test_magic_link_ignores_claim_made_after_release(
     # Retrying, with the claim no longer re-inserted, releases it and signs the owner in
     monkeypatch.undo()
     response = follow_magic_link()
-    assert response.status_code == 307
+    assert response.status_code == 200
     victim = database.users.find_one({"identities.identifier": victim_email})
     assert victim["_id"] != user_id
     assert victim["identities"][0]["verified"] is True
@@ -1563,7 +1517,10 @@ def test_magic_link_ignores_client_referrer(
 
     token = database.magic_links.find_one()["jwt"]
     body = outbox[0].body
-    assert f"https://datalab.example.org?token={token}" in body
+    link = f"https://datalab.example.org/login/confirm#token={token}"
+    assert link in body
+    assert f'href="{link}"' in outbox[0].html
+    assert "attacker" not in outbox[0].html
     assert "attacker" not in body
     assert body.count(token) == 1
 
