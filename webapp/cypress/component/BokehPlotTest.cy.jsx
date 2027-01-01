@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import BokehPlot from "@/components/BokehPlot.vue";
 import { initTheme, setTheme } from "@/theme.js";
 import "@/styles/theme.css";
