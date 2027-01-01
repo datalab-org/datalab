@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from pydatalab.blocks.base import (
@@ -7,7 +9,7 @@ from pydatalab.blocks.base import (
     js_string_literal,
 )
 from pydatalab.models.blocks import DataBlockResponse
-from pydatalab.models.utils import is_valid_block_id
+from pydatalab.models.utils import NEW_BLOCK_ID_REGEX, is_valid_block_id
 
 MALICIOUS_BLOCK_IDS = [
     "probe' + (window[\"__datalab_blockid_probe\"]=1337) + '",
@@ -120,7 +122,9 @@ def test_heavy_and_server_authoritative_keys_ignored_from_web():
 
 def test_generated_block_ids_are_valid():
     for _ in range(100):
-        assert is_valid_block_id(generate_random_id())
+        block_id = generate_random_id()
+        assert is_valid_block_id(block_id)
+        assert re.fullmatch(NEW_BLOCK_ID_REGEX, block_id)
 
 
 @pytest.mark.parametrize("block_id", MALICIOUS_BLOCK_IDS)
