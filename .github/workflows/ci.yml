@@ -174,6 +174,11 @@ jobs:
             "https://github.com/datalab-org/datalab-app-plugin-template" \
             pydatalab/plugins/datalab-app-plugin-template
 
+          # Local plugin directories may contain secrets or other private development files.
+          # This marker is outside the plugin packages, so the check below can detect if
+          # the complete directory is accidentally copied into the image.
+          echo 'datalab-plugin-source-sentinel' > pydatalab/plugins/.docker-image-sentinel
+
       - name: Set some environment variables for CI containers pre-build
         run: |
           echo "PYDATALAB_TESTING=true" >> .env
@@ -202,6 +207,21 @@ jobs:
             ${{ github.ref == 'refs/heads/main' && 'app.cache-to=type=gha,scope=build-app-plugins,mode=max' || '' }}
             app.args.VUE_APP_GIT_VERSION=0.0.0+ci
             app.tags=datalab-app:latest
+
+      - name: Check that local plugin files do not leak into API image layers
+        run: |
+          # Check every layer because images can be published and inspected, and deleting
+          # a copied file later does not remove it from earlier layers.
+          sentinel='datalab-plugin-source-sentinel'
+          image_dir="$(mktemp -d)"
+          trap 'rm -rf "$image_dir"' EXIT
+          docker image save datalab-api:latest | tar -xf - -C "$image_dir"
+          while IFS= read -r layer; do
+            if tar -xOf "$image_dir/$layer" | grep -aF -- "$sentinel" >/dev/null; then
+              echo "::error::Local plugin source found in API image layer: $layer"
+              exit 1
+            fi
+          done < <(jq -r '.[] | .Layers[]' "$image_dir/manifest.json")
 
       - name: Start services
         run: |

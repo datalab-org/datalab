@@ -53,9 +53,11 @@ dependencies = [
 [tool.uv.sources]
 # Pin to a specific git ref:
 datalab-app-plugin-insitu = { git = "https://github.com/datalab-org/datalab-app-plugin-insitu.git", rev = "v0.4.1" }
-# Or point at a local checkout (paths are resolved relative to plugins.toml itself):
-my-local-plugin = { path = "../my-local-plugin", editable = true }
+# Or point at a local checkout:
+my-local-plugin = { path = "pydatalab/plugins/my-local-plugin" }
 ```
+
+Paths are resolved relative to `plugins.toml`. Native installations, where datalab runs directly on the host rather than in Docker, may use a checkout elsewhere, such as `../my-local-plugin`. Docker builds can only use local plugins placed under `pydatalab/plugins/`. Prefer a Git source pinned to a reviewed tag or commit for production. Place a private plugin under `pydatalab/plugins/` when it must be bundled from a local checkout.
 
 To install *datalab* together with the declared plugins:
 
@@ -74,6 +76,8 @@ This task:
 Pass `--no-dev` to skip dev dependencies (used by the production Docker build).
 
 If no `plugins.toml` is present, the task falls back to installing the base `pyproject.toml` — so it is safe to run unconditionally.
+
+After changing `plugins.toml` or a bundled local plugin, rebuild and recreate the relevant API and webapp images. Restarting existing containers does not reinstall plugins or rebuild their frontend panels.
 
 To revert to the locked core dependencies without any plugins, run:
 
