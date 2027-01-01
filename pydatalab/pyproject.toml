@@ -56,7 +56,9 @@ server = [
     "APScheduler ~= 3.10",
     "Werkzeug ~= 3.0",
     "python-dotenv ~= 1.0",
-    "pillow>=11,<13",
+    # Pillow 13 fixes several vulnerabilities, but requires Python 3.11
+    "pillow ~= 13.0; python_version >= '3.11'",
+    "pillow >= 12.3, < 13; python_version < '3.11'",
     "pyjwt ~= 2.9",
     "invoke>=2.2,<4.0",
 ]
