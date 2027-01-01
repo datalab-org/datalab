@@ -96,14 +96,14 @@ export default {
       if (window.Cypress && window.location.href.includes("__cypress")) {
         return;
       }
-      this.$router.push(`/edit/${this.item_id}`);
+      this.$router.push(`/edit/${encodeURIComponent(this.item_id)}`);
     },
     openEditPageInNewTab() {
       this.$emit("itemIdClicked");
       if (window.Cypress && window.location.href.includes("__cypress")) {
         return;
       }
-      window.open(`/edit/${this.item_id}`, "_blank");
+      window.open(`/edit/${encodeURIComponent(this.item_id)}`, "_blank");
     },
   },
 };
