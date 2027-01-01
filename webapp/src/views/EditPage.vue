@@ -200,7 +200,7 @@ import FormattedItemName from "@/components/FormattedItemName";
 import { defineAsyncComponent } from "vue";
 import CustomFieldsPanel from "@/components/custom/CustomFieldsPanel.vue";
 
-import setupUppy from "@/file_upload.js";
+import setupUppy, { openUploadDashboard } from "@/file_upload.js";
 
 import { itemTypes, API_URL, customBlockTypes } from "@/resources.js";
 import BokehBlock from "@/components/datablocks/BokehBlock.vue";
@@ -231,6 +231,8 @@ export default {
       openSharingModal: () => {
         this.isSharingModalVisible = true;
       },
+      openBlockFileUpload: (options) =>
+        this.uppyPromise?.then((uppy) => openUploadDashboard(uppy, options)),
     };
   },
   async beforeRouteLeave(to, from, next) {

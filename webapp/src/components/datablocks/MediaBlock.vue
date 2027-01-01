@@ -1,13 +1,14 @@
 <template>
   <DataBlockBase :item_id="item_id" :block_id="block_id">
-    <FileSelectDropdown
-      v-model="file_id"
-      :item_id="item_id"
-      :block_id="block_id"
-      :extensions="blockInfo.attributes.accepted_file_extensions"
-      class="mb-3"
-      update-block-on-change
-    />
+    <div class="mb-3">
+      <FileSelectDropdown
+        v-model="file_id"
+        :item_id="item_id"
+        :block_id="block_id"
+        :extensions="blockInfo.attributes.accepted_file_extensions"
+        update-block-on-change
+      />
+    </div>
     <div v-if="isPhoto" class="img-wrapper">
       <img
         v-if="isPhoto"

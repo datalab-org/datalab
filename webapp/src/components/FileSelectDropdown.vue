@@ -1,23 +1,31 @@
 <template>
   <div class="block-control">
     <label class="block-control-label">Select a file</label>
-    <select
-      class="custom-select custom-select-sm file-select-dropdown"
-      :value="localModelValue"
-      @input="handleInput"
-    >
-      <option v-if="defaultToAllFiles" value="null">All compatible files</option>
-      <option v-for="file_id in available_file_ids" :key="file_id" :value="file_id">
-        {{ all_files_name(file_id) }}
-      </option>
-      <option disabled>
-        Accepted filetypes:
-        <span v-for="(extension, index) in extensions" :key="extension">
-          <span v-if="index != 0">,&thinsp;</span>
-          {{ extension }}
-        </span>
-      </option>
-    </select>
+    <div class="file-select-row">
+      <select
+        class="custom-select custom-select-sm file-select-dropdown"
+        :value="localModelValue"
+        @input="handleInput"
+      >
+        <option v-if="defaultToAllFiles" value="null">All compatible files</option>
+        <option v-for="file_id in available_file_ids" :key="file_id" :value="file_id">
+          {{ all_files_name(file_id) }}
+        </option>
+        <option disabled>
+          Accepted filetypes:
+          <span v-for="(extension, index) in extensions" :key="extension">
+            <span v-if="index != 0">,&thinsp;</span>
+            {{ extension }}
+          </span>
+        </option>
+      </select>
+      <BlockFileUploadButton
+        :extensions="extensions"
+        :accepts-file="isAvailable"
+        :multiple="false"
+        @uploaded="(file_ids) => selectFile(file_ids[0])"
+      />
+    </div>
 
     <span v-if="all_files[modelValue] && all_files[modelValue].is_live" class="live-badge">
       <b>Live</b> (last updated: {{ lastModified }})
@@ -26,9 +34,11 @@
 </template>
 
 <script>
+import BlockFileUploadButton from "@/components/BlockFileUploadButton.vue";
 import { updateBlockFromServer } from "@/server_fetch_utils.js";
 
 export default {
+  components: { BlockFileUploadButton },
   props: {
     modelValue: {
       default: null,
@@ -91,11 +101,14 @@ export default {
       return this.all_files.find((file) => file.immutable_id === file_id)?.name || "File not found";
     },
     handleInput(event) {
-      let event_value = event.target.value;
-      if (event_value === "null") {
-        event_value = null;
-      }
-      this.$emit("update:modelValue", event_value);
+      const event_value = event.target.value;
+      this.selectFile(event_value === "null" ? null : event_value);
+    },
+    isAvailable(file_id) {
+      return this.available_file_ids.includes(file_id);
+    },
+    selectFile(file_id) {
+      this.$emit("update:modelValue", file_id);
       if (this.updateBlockOnChange) {
         updateBlockFromServer(
           this.item_id,
@@ -135,6 +148,12 @@ export default {
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: #6c757d;
+}
+
+.file-select-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .file-select-dropdown {
