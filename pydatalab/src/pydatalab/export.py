@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """This module implements methods for exporting datalab data
 to other formats, such as .eln files.
 """
@@ -7,6 +8,8 @@ import zipfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+
+from bson import ObjectId
 
 from pydatalab import __version__
 from pydatalab.blocks.store import load_blocks_obj
@@ -316,6 +319,7 @@ def create_eln_file(
     related_item_ids: list[str] | None = None,
     on_stage: "StageCallback | None" = None,
     primary_key: str = "item_id",
+    collection_immutable_id: ObjectId | None = None,
 ) -> None:
     """Create a .eln file for a collection, item, or set of items.
 
@@ -328,21 +332,28 @@ def create_eln_file(
             as the export proceeds.
         primary_key: The item field used to key item folders in the archive
             (`"item_id"` by default, or `"refcode"` for stable identifiers).
+        collection_immutable_id: The database ID of the collection to export, used instead of
+            `collection_id` to find it.
 
     """
-    if not collection_id and not item_id:
+    if not collection_id and not collection_immutable_id and not item_id:
         raise ValueError("Either collection_id or item_id must be provided")
 
     match: dict = {}
 
-    if collection_id:
+    if collection_id or collection_immutable_id:
         # We are outside the request context here, so cannot easily apply permissions baesd on the user.
         # TODO: Extra safeguards here -- refactor default permissions finder to be able to use
         # an externally set user ID
 
-        collection_data = flask_mongo.db.collections.find_one({"collection_id": collection_id})
+        collection_query: dict = (
+            {"_id": collection_immutable_id}
+            if collection_immutable_id
+            else {"collection_id": collection_id}
+        )
+        collection_data = flask_mongo.db.collections.find_one(collection_query)
         if not collection_data:
-            raise ValueError(f"Collection {collection_id} not found")
+            raise ValueError(f"Collection {collection_id or collection_immutable_id} not found")
 
         collection_immutable_id = collection_data["_id"]
 
@@ -355,7 +366,7 @@ def create_eln_file(
             }
         }
 
-        root_folder_name = collection_id
+        root_folder_name = collection_data["collection_id"]
 
     elif item_id:
         match = {"item_id": item_id}

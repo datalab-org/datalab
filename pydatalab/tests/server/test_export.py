@@ -1,5 +1,8 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
+import io
 import json
 import os
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1002,3 +1005,81 @@ def test_collection_relationships_cannot_be_set(client, database, method):
     stored = database.collections.find_one({"collection_id": collection_id})
     assert stored["title"] == ("Second" if method == "patch" else "First")
     assert not stored.get("relationships")
+
+
+@pytest.fixture
+def same_name_collections(client, another_client, database):
+    """Two collections with the same `collection_id`, as may exist without the unique index. The
+    first was created by `another_client` and the second by `client`, each containing one item."""
+    from pydatalab.mongo import create_default_indices
+
+    collection_id = "same_name_collection"
+    index_name = "unique collection ID"
+    if index_name in database.collections.index_information():
+        database.collections.drop_index(index_name)
+
+    for c, name in ((another_client, "first"), (client, "second")):
+        temporary_id = f"{collection_id}_{name}"
+        response = c.put("/collections", json={"data": {"collection_id": temporary_id}})
+        assert response.status_code == 201
+        response = c.post(
+            "/new-sample/",
+            json={
+                "new_sample_data": {
+                    "item_id": f"same_name_item_{name}",
+                    "type": "samples",
+                    "collections": [{"collection_id": temporary_id}],
+                }
+            },
+        )
+        assert response.status_code == 201
+
+    for name in ("first", "second"):
+        database.collections.update_one(
+            {"collection_id": f"{collection_id}_{name}"}, {"$set": {"collection_id": collection_id}}
+        )
+
+    yield collection_id
+
+    database.items.delete_many(
+        {"item_id": {"$in": ["same_name_item_first", "same_name_item_second"]}}
+    )
+    database.collections.delete_many({"collection_id": collection_id})
+    create_default_indices()
+
+
+def test_collection_export_with_same_name(
+    client, another_client, database, mock_scheduler, same_name_collections
+):
+    """Collections are exported by their database ID, rather than by name."""
+    for c, name in ((client, "second"), (another_client, "first")):
+        mock_scheduler.add_job.reset_mock()
+        response = c.post(f"/collections/{same_name_collections}/export")
+        assert response.status_code == 202
+        job = mock_scheduler.add_job.call_args.kwargs
+        job["func"](*job["args"])
+
+        task = database.tasks.find_one({"task_id": response.json["task_id"]})
+        assert task["status"] == TaskStatus.READY
+
+        response = c.get(f"/exports/{task['task_id']}/download")
+        assert response.status_code == 200
+        assert f"{same_name_collections}.eln.zip" in response.headers["Content-Disposition"]
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            names = archive.namelist()
+        os.remove(task["spec"]["file_path"])
+
+        exported = {
+            n for n in ("second", "first") if any(f"same_name_item_{n}" in p for p in names)
+        }
+        assert exported == {name}
+
+
+def test_startup_with_same_name_collections(database, same_name_collections, caplog):
+    """Existing duplicates must not stop the server from starting, but should be reported."""
+    from pydatalab.mongo import create_default_indices
+
+    create_default_indices()
+    assert "unique collection ID" not in database.collections.index_information()
+    assert "unique task ID" in database.tasks.index_information()
+    assert same_name_collections in caplog.text

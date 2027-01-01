@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import contextlib
 import os
 import tempfile
@@ -5,6 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from bson import ObjectId
 from flask import Blueprint, jsonify, make_response, request, send_file
 from flask_login import current_user
 from werkzeug.exceptions import BadRequest, Conflict, NotFound
@@ -149,6 +151,7 @@ def _do_export(
     item_id: str | None = None,
     export_type: str = "collection",
     related_item_ids: list[str] | None = None,
+    collection_immutable_id: ObjectId | None = None,
 ):
     def add_stage(message: str, level: str = "info"):
         stage = TaskStage(timestamp=datetime.now(tz=timezone.utc), message=message, level=level)
@@ -167,7 +170,12 @@ def _do_export(
         output_path = export_dir / f"{task_id}.eln.zip"
 
         if export_type == "collection":
-            create_eln_file(str(output_path), collection_id=collection_id, on_stage=add_stage)
+            create_eln_file(
+                str(output_path),
+                collection_id=collection_id,
+                collection_immutable_id=collection_immutable_id,
+                on_stage=add_stage,
+            )
         elif export_type in ["item", "graph"]:
             create_eln_file(
                 str(output_path),
@@ -206,10 +214,18 @@ def _generate_export_in_background(
     item_id: str | None = None,
     export_type: str = "collection",
     related_item_ids: list[str] | None = None,
+    collection_immutable_id: ObjectId | None = None,
 ):
     app_ctx = _app.app_context() if _app is not None else contextlib.nullcontext()
     with app_ctx:
-        _do_export(task_id, collection_id, item_id, export_type, related_item_ids)
+        _do_export(
+            task_id,
+            collection_id,
+            item_id,
+            export_type,
+            related_item_ids,
+            collection_immutable_id,
+        )
 
 
 def _quote_ids(ids: list[str], limit: int = 5) -> str:
@@ -258,7 +274,7 @@ def start_collection_export(collection_id: str):
 
     task_scheduler.add_job(
         func=_generate_export_in_background,
-        args=[task_id, collection_id, None, "collection", None],
+        args=[task_id, collection_id, None, "collection", None, collection_with_perms["_id"]],
         job_id=f"export_{task_id}",
     )
 
