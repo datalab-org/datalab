@@ -14,7 +14,7 @@
   },
   "resolutions": {
     "cross-spawn": "^7.0.5",
-    "prosemirror-view": "1.41.1"
+    "prosemirror-view": "^1.42.6"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^1.2.26-2",
