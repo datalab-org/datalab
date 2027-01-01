@@ -99,3 +99,20 @@ def test_info_endpoint_includes_max_upload_bytes(client, app):
     assert isinstance(attributes["max_upload_bytes"], int)
     assert attributes["max_upload_bytes"] > 0
     assert attributes["max_upload_bytes"] == 10 * 1000 * 1000
+
+
+def test_landing_page_escapes_names(client, database, user_id):
+    user = database.users.find_one({"_id": user_id})
+    name = "<b>Test</b> & co."
+    identity = {"identity_type": "github", "identifier": "1", "name": name, "verified": True}
+    try:
+        database.users.update_one(
+            {"_id": user_id}, {"$set": {"display_name": name, "identities": [identity]}}
+        )
+        response = client.get("/")
+    finally:
+        database.users.replace_one({"_id": user_id}, user)
+    assert response.status_code == 200
+    assert response.text.count("&lt;b&gt;Test&lt;/b&gt; &amp; co.") == 2
+    assert "<b>" not in response.text
+    assert response.headers["Content-Security-Policy"].startswith("default-src 'none'")

@@ -11,6 +11,7 @@ from flask import Flask, g, redirect, request, url_for
 from flask_compress import Compress
 from flask_cors import CORS
 from flask_login import current_user, logout_user
+from markupsafe import escape
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import pydatalab.mongo
@@ -258,11 +259,11 @@ def create_app(
 
         if connected:
             if current_user.is_authenticated:
-                welcome_string = f"<h2>Hello, {current_user.display_name}!</h2>"
+                welcome_string = f"<h2>Hello, {escape(current_user.display_name)}!</h2>"
 
                 # List the already-connected identities by provider.
                 identities = "".join(
-                    f"<li>{provider_label(identity.identity_type)}: {identity.name}</li>"
+                    f"<li>{provider_label(identity.identity_type)}: {escape(identity.name)}</li>"
                     for identity in current_user.identities
                 )
                 identities_string = f"<h3>Connected identities:</h3><ul>{identities}</ul>"
@@ -289,7 +290,7 @@ def create_app(
 
         links_string = "<ul>" + "".join(f"<li>{link}</li>" for link in links) + "</ul>"
 
-        return f"""
+        html = f"""
             <h2><p style="color: CornflowerBlue">Welcome to pydatalab</p></h2>
 <p>{welcome_string}</p>
 {app_link_string}
@@ -298,6 +299,9 @@ def create_app(
 <h3>API status:</h3>
 <h4>{database_string}</h4>
 """
+        # The page only needs its inline styles
+        headers = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
+        return html, headers
 
     return app
 

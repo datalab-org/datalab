@@ -989,6 +989,11 @@ def email_logged_in():
     if CONFIG.DISABLE_MAGIC_LINK_AUTH:
         raise Forbidden("Magic-link authentication is disabled for this datalab instance.")
 
+    # The link must be opened as a page by the user, rather than loaded by another page (e.g., as
+    # the source of an image). Browsers that do not send this header are let through.
+    if request.headers.get("Sec-Fetch-Dest", "document") != "document":
+        raise Forbidden("Login links must be opened directly in the browser.")
+
     args = request.args
     token = args.get("token")
     if not token:
