@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // Resolves the deployment settings of the web app, which are defined in `config.schema.json`.
 //
 // Values come from `window.__DATALAB_CONFIG__` (see `public/config.js`, written by the production

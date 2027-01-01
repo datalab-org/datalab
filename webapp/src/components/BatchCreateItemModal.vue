@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form data-testid="batch-modal-container" class="modal-enclosure" @submit.prevent="submitForm">
     <Modal

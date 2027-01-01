@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="tag-color-picker d-flex flex-column">
     <div class="swatches d-flex flex-wrap" role="group" aria-label="Tag color presets">

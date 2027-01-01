@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span v-if="enableQRCode" class="badge clickable qr-code-badge" @click="QRCodeModalOpen = true">
     <font-awesome-icon

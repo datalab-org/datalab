@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // The colour theme of the web app, chosen by the user and remembered in their browser.
 //
 // `classic` is the original look: it leaves `data-theme` unset on the root element, so none of

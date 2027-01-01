@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="text-center">
     <a :href="currentQRCodeUrl" target="_blank" rel="noopener noreferrer">

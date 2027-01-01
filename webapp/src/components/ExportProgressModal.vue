@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- Teleport to <body> so the fixed-position modal is not clipped or hidden by a
        transformed/overflow ancestor of wherever the trigger button is mounted (e.g.

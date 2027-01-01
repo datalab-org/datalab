@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <span v-if="status === 'active'" class="mx-auto dot badge-success"></span>
   <span v-else-if="status === 'unverified'" class="badge activity-badge text-danger">

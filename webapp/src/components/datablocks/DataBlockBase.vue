@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div :id="`block-${block_id}`" ref="thisDataBlock" class="data-block">
     <div class="datablock-header collapsible" :class="{ expanded: isExpanded }">

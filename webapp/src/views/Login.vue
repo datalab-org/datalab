@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="login-page min-vh-100 px-3 py-5">
     <main class="login-box card shadow-sm mx-auto">

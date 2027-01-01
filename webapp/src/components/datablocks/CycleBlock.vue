@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <DataBlockBase :item_id="item_id" :block_id="block_id">
     <template #controls>

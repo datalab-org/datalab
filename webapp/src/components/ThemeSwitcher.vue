@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div class="px-4 py-2">
     <div id="theme-switcher-label" class="small text-muted mb-1">Theme</div>

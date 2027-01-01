@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <StyledTooltip v-if="count > 0 && hoverText" :delay="500">
     <template #anchor>

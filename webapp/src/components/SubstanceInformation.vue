@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div id="substance-information" ref="outerdiv" class="data-block" data-testid="substance-block">
     <div

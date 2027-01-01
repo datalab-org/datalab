@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <label class="pr-2"><font-awesome-icon icon="project-diagram" /> Relationships</label>
   <div style="position: relative">

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div v-if="info" class="deployment-info">
     <h5 v-if="title">{{ title }}</h5>

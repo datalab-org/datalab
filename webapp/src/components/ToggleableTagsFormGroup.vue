@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div ref="outerdiv" class="h-100 form-group clickable" @click="isEditingTags = !isEditingTags">
     <label id="tags" class="clickable">

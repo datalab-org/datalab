@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <Modal :model-value="modelValue" @update:model-value="$emit('update:modelValue', $event)">
     <template #header>

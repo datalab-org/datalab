@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <label class="mr-2">Relationships</label>
   <div style="position: relative">

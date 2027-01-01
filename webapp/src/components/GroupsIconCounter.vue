@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <StyledTooltip v-if="groups.length > 0" :delay="500">
     <template #anchor>

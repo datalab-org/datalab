@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <form class="modal-enclosure" data-testid="bulk-change-role-form" @submit.prevent="submitForm">
     <Modal
