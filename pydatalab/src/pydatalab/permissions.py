@@ -342,6 +342,74 @@ def can_assign_groups(group_ids: list[ObjectId]) -> bool:
     return set(group_ids) <= user_group_ids
 
 
+def _get_item_editor_ids(
+    item_type: str, creator_ids: list[ObjectId], group_ids: list[ObjectId]
+) -> set[ObjectId] | None:
+    """Return the IDs of all users that could edit an item with the given type and
+    permissions, or `None` if every user could.
+
+    The status of each account is ignored, as deactivated accounts can be reactivated.
+
+    """
+    is_inventory = item_type in INVENTORY_TYPES
+    if is_inventory and not group_ids:
+        return None
+
+    db = get_database()
+    editor_ids = set(creator_ids)
+    editor_ids.update(db.users.distinct("managers", {"_id": {"$in": creator_ids}}))
+    editor_ids.update(db.roles.distinct("_id", {"role": UserRole.ADMIN}))
+    if is_inventory:
+        editor_ids.update(db.users.distinct("_id", {"groups.immutable_id": {"$in": group_ids}}))
+
+    return editor_ids
+
+
+def find_collections_without_editors(
+    item: dict[str, Any], creator_ids: list[ObjectId], group_ids: list[ObjectId]
+) -> list[ObjectId]:
+    """Find the collections that an item should be removed from when its permissions change.
+
+    Items inherit read access from their collections, so a user who can no longer edit an
+    item should not be able to keep reading and sharing it via their own collection.
+    These are the collections where at least one creator can edit the item with its current
+    permissions, but none could with the new ones. Any other collections are left alone, e.g.,
+    those that an admin added the item to on behalf of somebody else.
+
+    Parameters:
+        item: The current item, including its `type`, `creator_ids`, `group_ids` and `relationships`.
+        creator_ids: The new creators of the item.
+        group_ids: The new groups of the item.
+
+    Returns:
+        The database IDs of the collections.
+
+    """
+    collection_ids = [
+        rel["immutable_id"]
+        for rel in item.get("relationships") or []
+        if rel.get("type") == "collections"
+    ]
+    if not collection_ids:
+        return []
+
+    old_editor_ids = _get_item_editor_ids(
+        item["type"], item.get("creator_ids") or [], item.get("group_ids") or []
+    )
+    new_editor_ids = _get_item_editor_ids(item["type"], creator_ids, group_ids)
+
+    def has_editor(collection: dict[str, Any], editor_ids: set[ObjectId] | None) -> bool:
+        return editor_ids is None or bool(editor_ids & set(collection.get("creator_ids") or []))
+
+    return [
+        collection["_id"]
+        for collection in get_database().collections.find(
+            {"_id": {"$in": collection_ids}}, {"creator_ids": 1}
+        )
+        if has_editor(collection, old_editor_ids) and not has_editor(collection, new_editor_ids)
+    ]
+
+
 def check_creators_exist(
     creator_ids: list[ObjectId], current_creator_ids: list[ObjectId] | None = None
 ) -> None:

@@ -69,6 +69,7 @@ from pydatalab.permissions import (
     can_assign_groups,
     check_access_token,
     check_creators_exist,
+    find_collections_without_editors,
     get_default_permissions,
 )
 from pydatalab.tags import (
@@ -914,7 +915,7 @@ def _process_item_permissions(
 
     current_item = flask_mongo.db.items.find_one(
         {"refcode": refcode, **get_default_permissions(user_only=True)},
-        {"_id": 1, "type": 1, "creator_ids": 1, "group_ids": 1},
+        {"_id": 1, "type": 1, "creator_ids": 1, "group_ids": 1, "relationships": 1},
     )
 
     if not current_item:
@@ -1064,10 +1065,27 @@ def _process_item_permissions(
     if groups_requested:
         set_op["group_ids"] = group_ids
 
-    LOGGER.debug("Updating item %s with set op: %s", refcode, set_op)
+    update: dict = {"$set": set_op}
+
+    lost_collection_ids = find_collections_without_editors(
+        current_item,
+        creator_ids=creator_ids if creators_requested else current_creator_ids,
+        group_ids=group_ids if groups_requested else current_group_ids,
+    )
+    if lost_collection_ids:
+        LOGGER.info(
+            "Removing item %s from collections %s, as their creators can no longer edit it",
+            refcode,
+            lost_collection_ids,
+        )
+        update["$pull"] = {
+            "relationships": {"type": "collections", "immutable_id": {"$in": lost_collection_ids}}
+        }
+
+    LOGGER.debug("Updating item %s with: %s", refcode, update)
 
     result = flask_mongo.db.items.update_one(
-        {"refcode": refcode, **get_default_permissions(user_only=True)}, {"$set": set_op}
+        {"refcode": refcode, **get_default_permissions(user_only=True)}, update
     )
 
     if result.modified_count != 1:
