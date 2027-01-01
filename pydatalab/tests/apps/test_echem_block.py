@@ -413,3 +413,44 @@ def test_bdf_url_ignored_from_web():
     # The block itself can still change it
     block.data["bdf_url"] = "/files/6b34fafdf8490675eb4b102d/other.bdf.csv"
     assert block.to_db()["bdf_url"].endswith("other.bdf.csv")
+
+
+@pytest.mark.parametrize("name", ["example.bdf.parquet", "EXAMPLE.BDF.PARQUET"])
+@pytest.mark.parametrize("compression", ["brotli", {"Voltage / V": "brotli"}])
+def test_brotli_parquet_is_refused_before_reading(tmp_path, name, compression):
+    """The file must be refused from its metadata alone, even if only one column uses Brotli."""
+    from unittest.mock import patch
+
+    import pandas as pd
+
+    path = tmp_path / name
+    pd.read_csv(BDF_CSV_FILE).to_parquet(path, compression=compression)
+    block = CycleBlock(item_id="test")
+
+    with patch("pandas.read_parquet") as read_parquet:
+        with pytest.raises(RuntimeError, match="Brotli compression are not supported"):
+            block._load_and_cache_echem(path, None, None, reload=True)
+        with pytest.raises(RuntimeError, match="Brotli compression are not supported"):
+            block._load_and_cache_echem(
+                tmp_path / "merged", None, None, reload=True, locations=[BDF_CSV_FILE, path]
+            )
+        with pytest.raises(RuntimeError, match="Brotli compression are not supported"):
+            block._load_and_cache_echem(path, path, None, reload=False)
+    read_parquet.assert_not_called()
+
+
+@pytest.mark.parametrize("compression", ["zstd", "snappy", "gzip", "lz4", None])
+def test_other_parquet_compression_is_accepted(tmp_path, compression):
+    import pandas as pd
+
+    path = tmp_path / "example.bdf.parquet"
+    pd.read_csv(BDF_CSV_FILE).to_parquet(path, compression=compression)
+    raw_df, _ = CycleBlock(item_id="test")._load_and_cache_echem(path, None, None, reload=True)
+    assert len(raw_df) > 0
+
+
+def test_invalid_parquet_raises_runtime_error(tmp_path):
+    path = tmp_path / "example.bdf.parquet"
+    path.write_bytes(b"not a parquet file")
+    with pytest.raises(RuntimeError, match="Unable to read the metadata"):
+        CycleBlock(item_id="test")._load_and_cache_echem(path, None, None, reload=True)

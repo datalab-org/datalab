@@ -5,6 +5,7 @@ from typing import Any
 
 import bokeh
 import pandas as pd
+import pyarrow.parquet as pq
 from bson import ObjectId
 from navani import echem as ec
 from navani.bdf import build_bdf_df, save_bdf
@@ -21,6 +22,35 @@ from .utils import (
     filter_df_by_cycle_index,
     reduce_echem_cycle_sampling,
 )
+
+
+def _check_parquet_compression(path: Path) -> None:
+    """Refuse parquet files that use Brotli compression, without decompressing them.
+
+    pyarrow bundles its own copy of Brotli, which is vulnerable to CVE-2026-111497 before
+    pyarrow 26.0.1. That release requires numpy 2, so this check can only be removed once
+    numpy, and then pyarrow, have been updated.
+
+    The codec of each column is read from the file's footer, which is never compressed.
+    """
+    if path.suffix.lower() != ".parquet":
+        return
+
+    try:
+        metadata = pq.read_metadata(path)
+        codecs = {
+            metadata.row_group(i).column(j).compression
+            for i in range(metadata.num_row_groups)
+            for j in range(metadata.num_columns)
+        }
+    except Exception as exc:
+        raise RuntimeError(f"Unable to read the metadata of the parquet file: {exc}") from exc
+
+    if "BROTLI" in codecs:
+        raise RuntimeError(
+            "Parquet files with Brotli compression are not supported, please save the file "
+            "with another compression method, such as zstd or snappy."
+        )
 
 
 class CycleBlock(DataBlock):
@@ -45,6 +75,7 @@ class CycleBlock(DataBlock):
     - Lanhe/Lande (.xls, .xlsx)
     - Preprocessed (.csv) (previously extracted by navani or other tools)
     - Battery Data Format (.bdf, .bdf.csv, .bdf.parquet, .bdf.gz) - a standardized format defined by the Battery Data Alliance project (https://battery-data-alliance.github.io/battery-data-format/)
+      (Parquet files with Brotli compression are not supported)
 
     """
 
@@ -107,6 +138,9 @@ class CycleBlock(DataBlock):
             location: Path to the single source file.
             locations: For multi-file mode, all source paths to stitch together.
         """
+        for path in locations if locations is not None else [location]:
+            _check_parquet_compression(path)
+
         if locations is not None:
             try:
                 LOGGER.debug("Loading multiple echem files with navani: %s", locations)
@@ -133,6 +167,7 @@ class CycleBlock(DataBlock):
 
     def _load_echem_from_cache(self, parquet_path: Path) -> pd.DataFrame:
         """Load a previously cached echem DataFrame from a ``.bdf.parquet`` file."""
+        _check_parquet_compression(parquet_path)
         return ec.echem_file_loader(str(parquet_path))
 
     def _save_bdf(

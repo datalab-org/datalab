@@ -23,6 +23,7 @@ When upgrading, please note:
     * Encode IDs in API URLs in web app (https://github.com/datalab-org/datalab/pull/2411)
     * Tidy up login links and the API landing page (https://github.com/datalab-org/datalab/pull/2415)
     * Enforce collection ID validation in the API (https://github.com/datalab-org/datalab/pull/2427)
+    * Refuse parquet files with Brotli compression in the echem block (https://github.com/datalab-org/datalab/pull/2431)
     * Updates to Pillow, prosemirror and other dependencies (https://github.com/datalab-org/datalab/pull/2222, https://github.com/datalab-org/datalab/pull/2240)
 
 **Full Changelog**: https://github.com/datalab-org/datalab/compare/v0.7.13...v0.7.14
