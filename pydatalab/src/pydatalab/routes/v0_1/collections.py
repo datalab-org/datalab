@@ -5,6 +5,7 @@ from bson import ObjectId
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from pydantic import ValidationError
+from pymongo.errors import DuplicateKeyError
 from pymongo.results import InsertOneResult, UpdateResult
 
 from pydatalab.config import CONFIG
@@ -138,17 +139,6 @@ def create_collection():
             if group_id:
                 data["group_ids"].append(ObjectId(group_id))
 
-    # check to make sure that item_id isn't taken already
-    if flask_mongo.db.collections.find_one({"collection_id": data["collection_id"]}):
-        return (
-            dict(
-                status="error",
-                message=f"collection_id_validation_error: {data['collection_id']!r} already exists in database.",
-                collection_id=data["collection_id"],
-            ),
-            409,  # 409: Conflict
-        )
-
     data["last_modified"] = data.get(
         "last_modified", datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
@@ -160,22 +150,49 @@ def create_collection():
         return (
             dict(
                 status="error",
-                message=f"Unable to create new collection with ID {data['collection_id']}.",
-                item_id=data["collection_id"],
+                message=f"Unable to create new collection with ID {data.get('collection_id')}.",
+                item_id=data.get("collection_id"),
                 output=str(error),
             ),
             400,
         )
 
-    result: InsertOneResult = flask_mongo.db.collections.insert_one(
-        data_model.dict(exclude={"creators", "groups"})
+    collection_id = data_model.collection_id
+    if collection_id is None:
+        return (
+            dict(
+                status="error",
+                message="Unable to create new collection without a `collection_id`.",
+            ),
+            400,
+        )
+
+    # Check that the ID isn't taken already. This must use the validated ID, i.e., the one that will
+    # be stored, rather than the raw value from the request, which may be padded or not be a string
+    id_taken_response = (
+        dict(
+            status="error",
+            message=f"collection_id_validation_error: {collection_id!r} already exists in database.",
+            collection_id=collection_id,
+        ),
+        409,  # 409: Conflict
     )
+    if flask_mongo.db.collections.find_one({"collection_id": collection_id}):
+        return id_taken_response
+
+    try:
+        result: InsertOneResult = flask_mongo.db.collections.insert_one(
+            data_model.dict(exclude={"creators", "groups"})
+        )
+    except DuplicateKeyError:
+        return id_taken_response
+
     if not result.acknowledged:
         return (
             dict(
                 status="error",
-                message=f"Failed to add new collection {data['collection_id']!r} to database.",
-                collection_id=data["collection_id"],
+                message=f"Failed to add new collection {collection_id!r} to database.",
+                collection_id=collection_id,
                 output=result.raw_result,
             ),
             400,
@@ -275,6 +292,7 @@ def save_collection(collection_id):
             400,
         )
 
+    immutable_id = collection["_id"]
     collection.update(updated_data)
 
     try:
@@ -289,8 +307,13 @@ def save_collection(collection_id):
             400,
         )
 
+    # Permissions may have changed since the collection was loaded, so check them again and never
+    # write back the loaded copy
+    for k in ("creator_ids", "group_ids"):
+        collection.pop(k, None)
+
     result: UpdateResult = flask_mongo.db.collections.update_one(
-        {"collection_id": collection_id},
+        {"_id": immutable_id, **get_default_permissions(user_only=True)},
         {"$set": collection},
     )
 

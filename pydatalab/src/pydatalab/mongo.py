@@ -220,6 +220,8 @@ def create_default_indices(
         - A text index over all string fields in item models,
         - An index over item type,
         - A unique index over `item_id` and `refcode`.
+        - A unique index over the `collection_id` of collections, unless there are existing
+          duplicates, which are logged as an error instead.
         - A text index over user names and identities.
         - Version control indexes:
             - Index on item_versions.refcode for fast version history lookup
@@ -277,6 +279,28 @@ def create_default_indices(
         "refcode", unique=True, name="unique refcode", background=background
     )
     ret += db.items.create_index("last_modified", name="last modified", background=background)
+
+    try:
+        ret += db.collections.create_index(
+            "collection_id",
+            unique=True,
+            partialFilterExpression={"collection_id": {"$type": "string"}},
+            name="unique collection ID",
+            background=background,
+        )
+    except pymongo.errors.DuplicateKeyError:
+        # Duplicates could be created in earlier versions, and should not stop the server starting
+        duplicates = db.collections.aggregate(
+            [
+                {"$match": {"collection_id": {"$type": "string"}}},
+                {"$group": {"_id": "$collection_id", "immutable_ids": {"$push": "$_id"}}},
+                {"$match": {"immutable_ids.1": {"$exists": True}}},
+            ]
+        )
+        LOGGER.error(
+            "Unable to enforce unique collection IDs until these duplicates are renamed: %s",
+            {doc["_id"]: [str(_id) for _id in doc["immutable_ids"]] for doc in duplicates},
+        )
 
     ret += db.items.create_index("date", name="date", background=background)
 
