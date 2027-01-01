@@ -1,6 +1,7 @@
 """Tests that an access token only gives access to the item it was issued for."""
 
 import datetime
+import random
 from hashlib import sha512
 
 import pytest
@@ -95,3 +96,17 @@ def test_tokens_without_an_item_id(
     assert unauthenticated_client.get(f"/items/{refcode}?at={valid}").status_code == 200
     assert unauthenticated_client.get(f"/items/{refcode}?at={old}").status_code == 401
     assert client.get(f"/items/{refcode}/access-token-info").json["has_token"] is True
+
+
+def test_refcodes_do_not_depend_on_the_random_module():
+    from pydatalab.models.utils import random_uppercase
+
+    state = random.getstate()
+    try:
+        random.seed(0)
+        first = [random_uppercase() for _ in range(5)]
+        random.seed(0)
+        assert [random_uppercase() for _ in range(5)] != first
+    finally:
+        random.setstate(state)
+    assert all(len(code) == 6 and code.isalpha() and code.isupper() for code in first)
