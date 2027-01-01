@@ -1,4 +1,3 @@
-<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <template v-if="user != null">
     <div v-on-click-outside="() => (isUserDropdownVisible = false)" class="dropdown">

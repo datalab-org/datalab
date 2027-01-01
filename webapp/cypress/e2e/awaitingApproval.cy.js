@@ -1,4 +1,3 @@
-// This file was edited with the assistance of an AI model and requires human review from the contributor.
 // E2E coverage for accounts that have not yet been approved by an admin: the web app should
 // explain why there is nothing to see, except on items shared with an access token (`at`).
 

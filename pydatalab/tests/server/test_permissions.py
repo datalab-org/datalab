@@ -1,4 +1,3 @@
-# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """A set of non-exhaustive tests for user permissions in different scenarios."""
 
 from hashlib import sha512

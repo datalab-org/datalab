@@ -1,4 +1,3 @@
-<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <!-- Keep the item tables alive so that navigating back to one from an item page is instant,
        rather than rebuilding the table for the full list. -->
