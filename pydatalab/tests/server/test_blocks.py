@@ -1052,3 +1052,29 @@ def test_invalid_block_ids_rejected_on_item_creation(
     assert bad_block_id not in raw_item.get("blocks_obj", {})
     assert bad_block_id not in raw_item.get("display_order", [])
     assert database.blocks.count_documents({"block_id": bad_block_id}) == 0
+
+
+@pytest.mark.parametrize(
+    "chosen_id", ["__proto__", "constructor", "my-block", "mermaid-0", "A" * 15]
+)
+def test_new_blocks_must_use_generated_ids(client, database, insert_default_sample, chosen_id):
+    """Blocks that already exist can keep an ID in another format, but new ones cannot use one."""
+    item_id = insert_default_sample.item_id
+    block = {"item_id": item_id, "block_id": chosen_id, "blocktype": "comment"}
+
+    def save():
+        item_data = client.get(f"/get-item-data/{item_id}").json["item_data"]
+        item_data["blocks_obj"] = {chosen_id: block}
+        item_data["display_order"] = [chosen_id]
+        return client.post("/save-item/", json={"item_id": item_id, "data": item_data})
+
+    response = save()
+    assert response.status_code == 400, response.json
+    assert "for new block" in response.json["message"]
+
+    database.items.update_one(
+        {"item_id": item_id},
+        {"$set": {"blocks_obj": {chosen_id: block}, "display_order": [chosen_id]}},
+    )
+    response = save()
+    assert response.status_code == 200, response.json

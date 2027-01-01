@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import re
 import secrets
 from hashlib import sha512
 
@@ -20,6 +21,7 @@ from pydatalab.models import ITEM_MODELS, ItemVersion
 from pydatalab.models.items import Item
 from pydatalab.models.relationships import RelationshipType
 from pydatalab.models.utils import (
+    NEW_BLOCK_ID_REGEX,
     InlineSubstance,
     generate_unique_refcode,
     validate_block_id,
@@ -1752,7 +1754,8 @@ def save_item():
     stored_blocks = item.get("blocks_obj", {})
     for block_id, block_data in updated_data.get("blocks_obj", {}).items():
         # Every block ID (both the `blocks_obj` key and the block's own `block_id`, which
-        # must agree) must match `BLOCK_ID_REGEX`
+        # must agree) must match `BLOCK_ID_REGEX`, and those of new blocks must also match
+        # `NEW_BLOCK_ID_REGEX`
         try:
             validate_block_id(block_id)
         except ValueError as exc:
@@ -1762,6 +1765,11 @@ def save_item():
         if block_data.get("block_id", block_id) != block_id:
             raise BadRequest(
                 f"Block ID {block_data.get('block_id')!r} does not match its key {block_id!r}."
+            )
+
+        if block_id not in stored_blocks and not re.fullmatch(NEW_BLOCK_ID_REGEX, block_id):
+            raise BadRequest(
+                f"Invalid ID {block_id!r} for new block: must match {NEW_BLOCK_ID_REGEX!r}."
             )
 
         blocktype = block_data["blocktype"]
