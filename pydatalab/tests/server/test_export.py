@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import io
 import json
 import os
@@ -1082,3 +1083,57 @@ def test_startup_with_same_name_collections(database, same_name_collections, cap
     assert "unique collection ID" not in database.collections.index_information()
     assert "unique task ID" in database.tasks.index_information()
     assert same_name_collections in caplog.text
+
+
+@pytest.mark.parametrize("include_related", [False, True])
+def test_item_export_uses_database_ids(client, database, mock_scheduler, include_related):
+    """Items are exported by their database ID, rather than by `item_id`."""
+    item_ids = [f"export_by_database_id_{include_related}_{i}".lower() for i in range(3)]
+
+    def create_items():
+        for item_id in item_ids:
+            response = client.post(
+                "/new-sample/",
+                json={"new_sample_data": {"item_id": item_id, "type": "samples"}},
+            )
+            assert response.status_code == 201
+
+    def delete_items():
+        for item_id in item_ids:
+            response = client.post("/delete-sample/", json={"item_id": item_id})
+            assert response.status_code == 200
+
+    def start_export():
+        body = {}
+        if include_related:
+            # The main item can also be listed as a related item
+            body = {"include_related": True, "related_item_ids": item_ids}
+        response = client.post(f"/items/{item_ids[0]}/export", json=body)
+        assert response.status_code == 202
+        return response.json["task_id"], mock_scheduler.add_job.call_args.kwargs
+
+    create_items()
+    task_id, job = start_export()
+    delete_items()
+    create_items()
+
+    # The requested items no longer exist, even though others now have the same `item_id`
+    job["func"](*job["args"])
+    task = database.tasks.find_one({"task_id": task_id})
+    assert task["status"] == TaskStatus.ERROR
+    assert "not found" in task["error_message"]
+
+    # A new export finds the new items
+    task_id, job = start_export()
+    job["func"](*job["args"])
+    response = client.get(f"/exports/{task_id}/download")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        exported = {Path(n).parent.name for n in archive.namelist() if n.endswith("/metadata.json")}
+    assert exported == (set(item_ids) if include_related else {item_ids[0]})
+
+    delete_items()
+    for task in database.tasks.find({"spec.item_id": item_ids[0]}):
+        if task["spec"].get("file_path"):
+            os.remove(task["spec"]["file_path"])
+    database.tasks.delete_many({"spec.item_id": item_ids[0]})

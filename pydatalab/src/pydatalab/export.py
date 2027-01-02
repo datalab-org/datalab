@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 """This module implements methods for exporting datalab data
 to other formats, such as .eln files.
 """
@@ -319,6 +320,7 @@ def create_eln_file(
     on_stage: "StageCallback | None" = None,
     primary_key: str = "item_id",
     collection_immutable_id: ObjectId | None = None,
+    item_immutable_ids: list[ObjectId] | None = None,
 ) -> None:
     """Create a .eln file for a collection, item, or set of items.
 
@@ -333,6 +335,8 @@ def create_eln_file(
             (`"item_id"` by default, or `"refcode"` for stable identifiers).
         collection_immutable_id: The database ID of the collection to export, used instead of
             `collection_id` to find it.
+        item_immutable_ids: The database IDs of the items to export, starting with the main item,
+            used instead of `item_id` and `related_item_ids` to find them.
 
     """
     if not collection_id and not collection_immutable_id and not item_id:
@@ -368,7 +372,7 @@ def create_eln_file(
         root_folder_name = collection_data["collection_id"]
 
     elif item_id:
-        match = {"item_id": item_id}
+        match = {"_id": item_immutable_ids[0]} if item_immutable_ids else {"item_id": item_id}
         # Find main item info first; error out if missing
         cursor = flask_mongo.db.items.aggregate(
             [
@@ -401,7 +405,9 @@ def create_eln_file(
 
         root_folder_name = item_data["refcode"]
 
-        if related_item_ids:
+        if item_immutable_ids:
+            match = {"_id": {"$in": item_immutable_ids}}
+        elif related_item_ids:
             match = {"item_id": {"$in": [item_id] + related_item_ids}}  # type: ignore
 
         collection_data = {
