@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import json
 import warnings
 from collections.abc import Sequence
@@ -229,6 +230,7 @@ def selectable_axes_plot(
     show_table: bool = False,
     use_unique_labels: bool = True,
     parameters: dict | None = None,
+    marker_dfs: Sequence[pd.DataFrame | None] | None = None,
     **kwargs,
 ):
     """
@@ -273,6 +275,10 @@ def selectable_axes_plot(
         use_unique_labels: Whether to shorten labels via generate_unique_labels. Set to False
             when dict keys are already clean human-readable labels (e.g. "Cycle 0") and should
             be used verbatim. Defaults to True for backwards compatibility with filename-based labels.
+        marker_dfs: Optional per-series dataframes of points to highlight (e.g., peaks), with the
+            same columns as the corresponding series so that they follow the axis selection.
+            Each is drawn as inverted triangles in the series colour, in a renderer named
+            `markers_{index}`; the series line itself is named `series_{index}`.
 
     Returns:
         Bokeh layout
@@ -477,11 +483,39 @@ def selectable_axes_plot(
                 source=source,
                 color=line_color,
                 line_width=2,
+                name=f"series_{ind}",
                 **{"legend_label": label} if series_colors is None else {},
             )
             if plot_line  # Modes A and C
             else None  # Mode B
         )
+
+        marker_df = marker_dfs[ind] if marker_dfs and ind < len(marker_dfs) else None
+        if marker_df is not None:
+            marker_source = ColumnDataSource(marker_df)
+            markers = p.scatter(
+                x=x_default,
+                y=y_default,
+                source=marker_source,
+                marker="inverted_triangle",
+                size=10,
+                color=line_color,
+                line_color="black",
+                line_width=0.5,
+                name=f"markers_{ind}",
+            )
+            callbacks_x.append(
+                CustomJS(
+                    args=dict(circle1=markers, line1=None, source=marker_source, xaxis=p.xaxis[0]),
+                    code=SELECTABLE_CALLBACK_x,
+                )
+            )
+            callbacks_y.append(
+                CustomJS(
+                    args=dict(circle1=markers, line1=None, source=marker_source, yaxis=p.yaxis[0]),
+                    code=SELECTABLE_CALLBACK_y,
+                )
+            )
 
         if y_aux:
             for y in y_aux:
@@ -519,11 +553,15 @@ def selectable_axes_plot(
 
     # Add list boxes for selecting which columns to plot on the x and y axis
     if callbacks_x:
-        xaxis_select = Select(title="X axis:", value=x_default, options=x_options)
+        xaxis_select = Select(
+            title="X axis:", value=x_default, options=x_options, name="x_axis_select"
+        )
         xaxis_select.js_on_change("value", *callbacks_x)
 
     if callbacks_y:
-        yaxis_select = Select(title="Y axis:", value=y_default, options=y_options)
+        yaxis_select = Select(
+            title="Y axis:", value=y_default, options=y_options, name="y_axis_select"
+        )
         yaxis_select.js_on_change("value", *callbacks_y)
 
     if p.legend:
@@ -602,7 +640,12 @@ def selectable_axes_plot(
             label="✓ Show points", button_type="primary", width_policy="min", margin=(2, 5, 2, 5)
         )
 
-        circle_renderers = [r for r in p.renderers if hasattr(r.glyph, "size")]
+        # Exclude highlighted markers (e.g., peaks), which should stay visible
+        circle_renderers = [
+            r
+            for r in p.renderers
+            if hasattr(r.glyph, "size") and not (r.name or "").startswith("markers_")
+        ]
 
         points_callback = CustomJS(
             args=dict(btn=show_points_btn, renderers=circle_renderers),

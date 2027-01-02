@@ -1,3 +1,4 @@
+// This file was edited with the assistance of an AI model and requires human review from the contributor.
 import MetadataViewer from "@/components/MetadataViewer.vue";
 
 describe("MetadataViewer", () => {
@@ -42,5 +43,22 @@ describe("MetadataViewer", () => {
     cy.contains(".metadata-title", "Computed").should("be.visible");
     cy.contains(".metadata-title", "Metadata").should("be.visible");
     cy.contains("dt", "Instrument").next("dd").should("have.text", "BioLogic");
+  });
+
+  it("renders nested metadata (e.g., per file) as sections titled verbatim", () => {
+    cy.mount(MetadataViewer, {
+      props: {
+        metadata: {
+          "scan_1.xrdml": { anode_material: "Cu", wavelength: 1.540598, sample_name: null },
+          "scan_2.xrdml": { anode_material: "Co" },
+        },
+      },
+    });
+
+    cy.contains(".computed-section-title", "scan_1.xrdml").should("be.visible");
+    cy.contains(".computed-section-title", "scan_2.xrdml").should("be.visible");
+    cy.get("dt:contains('Anode material')").should("have.length", 2);
+    cy.contains("dt", "Wavelength").next("dd").should("have.text", "1.540598");
+    cy.contains("dt", "Sample name").should("not.exist");
   });
 });

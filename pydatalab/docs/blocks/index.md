@@ -1,3 +1,5 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
+
 # Overview
 
 *datalab*'s block system provides a modular approach to data processing and visualisation.
@@ -87,7 +89,7 @@ Currently, the event system allows:
   ```
   The base data block (`DataBlockBase.vue`) will listen for such events registered as `'block-event'` and pass them to the appropriate server-side block.
   An example callback generator for an event consisting of a single parameter
-  update can be found at [`generate_js_callback_single_float_parameter`][pydatalab.blocks.base.generate_js_callback_single_float_parameter].
+  update can be found at `generate_js_callback_single_float_parameter`.
 
 !!! warning "Never interpolate user-controlled values into generated JavaScript"
     Bokeh `CustomJS` code runs in the authenticated session of whoever views the block,
@@ -95,7 +97,7 @@ Currently, the event system allows:
     `block_id`) must not be pasted into the `code` string with f-strings or `str.replace`.
     Pass data to the callback via `CustomJS(args=...)` instead, or, where a value must be
     embedded in the code, encode it with
-    [`js_string_literal`][pydatalab.blocks.base.js_string_literal].
+    `js_string_literal`.
     Similarly, Bokeh `Div` (and other widgets that render their `text` as HTML) must not be
     given user-controlled text without HTML-escaping it first.
 
@@ -150,6 +152,31 @@ Each gunicorn worker runs its own single-thread executor, so jobs are processed 
 CPU-bound block processing still contends with the GIL within a worker.
 For deployments with heavy processing loads, scaling via additional gunicorn workers (rather than threads) is recommended.
 A periodic cleanup job runs independently in each worker to purge stale tasks and orphaned GridFS data; the cleanup logic is idempotent so this is safe.
+
+## Metadata and mappings to other schemas
+
+Blocks can store structured metadata read from their files under `metadata`, ideally validated by a Pydantic model specific to the technique (e.g., `XRDMetadata`, keyed by filename).
+Rather than adopting an external standard wholesale, these models keep a small set of datalab fields and declare, per field, the corresponding term in external schemas using `pydatalab.models.mappings`:
+
+```python
+from pydantic import BaseModel, Field
+from pydatalab.models.mappings import SchemaMapping, mappings
+
+
+class MyMetadata(BaseModel):
+    temperature_K: float | None = Field(
+        None,
+        json_schema_extra=mappings(
+            nexus=SchemaMapping(term="/NXentry/NXsample/temperature", units="K"),
+            pdcif="_diffrn.ambient_temperature",
+        ),
+    )
+```
+
+Each mapping records whether the terms are an `exact` or `close` match (following the SKOS/SSSOM mapping predicates), the units of the external term, any aliases accepted on import, and notes on caveats.
+Mappings should only be declared where the units agree, as values are not converted.
+They appear in the model's JSON schema under `x-datalab-mappings`, and `export_mapped` and `import_mapped` translate model instances to and from flat `{term: value}` dictionaries.
+Structural differences that cannot be expressed field-by-field (e.g., a CIF loop) can be handled by implementing `mapping_export_hook` and `mapping_import_hook` on the model.
 
 ## Future directions
 

@@ -1,3 +1,4 @@
+<!-- This file was edited with the assistance of an AI model and requires human review from the contributor. -->
 <template>
   <div v-if="hasComputed || hasMetadata" class="metadata-viewer">
     <div v-if="hasComputed" class="metadata-header">
@@ -45,18 +46,25 @@
       </button>
     </div>
 
-    <dl v-if="hasMetadata" class="metadata-list">
-      <template v-for="(value, key) in displayedMetadata" :key="key">
-        <dt :title="String(key)">{{ formatLabel(key) }}</dt>
-        <dd>
-          <details v-if="isExpandable(value)" class="value-details">
-            <summary>{{ summaryFor(value) }}</summary>
-            <pre class="value-json">{{ prettyPrint(value) }}</pre>
-          </details>
-          <span v-else class="value">{{ formatValue(value) }}</span>
-        </dd>
+    <div v-if="hasMetadata" class="metadata-list">
+      <template v-for="section in metadataSections" :key="section.key">
+        <div v-if="section.title" class="computed-section-title" :title="section.key">
+          {{ section.title }}
+        </div>
+        <dl class="mb-0">
+          <template v-for="(value, key) in section.fields" :key="key">
+            <dt :title="String(key)">{{ formatLabel(key) }}</dt>
+            <dd>
+              <details v-if="isExpandable(value)" class="value-details">
+                <summary>{{ summaryFor(value) }}</summary>
+                <pre class="value-json">{{ prettyPrint(value) }}</pre>
+              </details>
+              <span v-else class="value">{{ formatValue(value) }}</span>
+            </dd>
+          </template>
+        </dl>
       </template>
-    </dl>
+    </div>
   </div>
 </template>
 
@@ -111,13 +119,30 @@ export default {
      * omitted.
      */
     computedSections() {
+      return this.groupSections(this.displayedComputed);
+    },
+    /**
+     * Group metadata fields in the same way, e.g., so that per-file metadata
+     * from a multi-file block is shown as one titled section per file.
+     */
+    metadataSections() {
+      // Section keys here are typically filenames, so show them verbatim
+      return this.groupSections(this.displayedMetadata, { verbatimTitles: true });
+    },
+  },
+  beforeUnmount() {
+    clearTimeout(this.copyResetTimeout);
+  },
+  methods: {
+    groupSections(dct, { verbatimTitles = false } = {}) {
       const ungrouped = {};
       const sections = [];
-      for (const [key, value] of Object.entries(this.displayedComputed)) {
+      for (const [key, value] of Object.entries(dct)) {
         if (this.isPlainObject(value)) {
           const fields = this.filterFields(value);
           if (Object.keys(fields).length > 0) {
-            sections.push({ key, title: this.formatLabel(key), fields });
+            const title = verbatimTitles ? String(key) : this.formatLabel(key);
+            sections.push({ key, title, fields });
           }
         } else {
           ungrouped[key] = value;
@@ -128,11 +153,6 @@ export default {
       }
       return sections;
     },
-  },
-  beforeUnmount() {
-    clearTimeout(this.copyResetTimeout);
-  },
-  methods: {
     filterFields(dct) {
       if (!dct) return {};
 
