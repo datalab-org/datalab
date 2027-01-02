@@ -1,3 +1,4 @@
+# This file was edited with the assistance of an AI model and requires human review from the contributor.
 import contextlib
 import os
 import tempfile
@@ -151,6 +152,7 @@ def _do_export(
     export_type: str = "collection",
     related_item_ids: list[str] | None = None,
     collection_immutable_id: ObjectId | None = None,
+    item_immutable_ids: list[ObjectId] | None = None,
 ):
     def add_stage(message: str, level: str = "info"):
         stage = TaskStage(timestamp=datetime.now(tz=timezone.utc), message=message, level=level)
@@ -180,6 +182,7 @@ def _do_export(
                 str(output_path),
                 item_id=item_id,
                 related_item_ids=related_item_ids,
+                item_immutable_ids=item_immutable_ids,
                 on_stage=add_stage,
             )
 
@@ -214,6 +217,7 @@ def _generate_export_in_background(
     export_type: str = "collection",
     related_item_ids: list[str] | None = None,
     collection_immutable_id: ObjectId | None = None,
+    item_immutable_ids: list[ObjectId] | None = None,
 ):
     app_ctx = _app.app_context() if _app is not None else contextlib.nullcontext()
     with app_ctx:
@@ -224,6 +228,7 @@ def _generate_export_in_background(
             export_type,
             related_item_ids,
             collection_immutable_id,
+            item_immutable_ids,
         )
 
 
@@ -408,6 +413,7 @@ def start_item_export(item_id: str):
 
     export_type = "item"
     related_item_ids = None
+    item_immutable_ids = [item_data["_id"]]
 
     request_data = request.get_json() or {}
     if request_data.get("include_related"):
@@ -425,7 +431,7 @@ def start_item_export(item_id: str):
         # a private item exists.
         related_item_ids = list(dict.fromkeys(related_item_ids))
         readable_ids = {
-            doc["item_id"]
+            doc["item_id"]: doc["_id"]
             for doc in flask_mongo.db.items.find(
                 {
                     "item_id": {"$in": related_item_ids},
@@ -443,6 +449,9 @@ def start_item_export(item_id: str):
                 f"{_quote_ids(refused_ids)}."
             )
 
+        item_immutable_ids += [
+            readable_ids[related_id] for related_id in related_item_ids if related_id != item_id
+        ]
         export_type = "graph"
 
     export_task = Task(
@@ -460,7 +469,15 @@ def start_item_export(item_id: str):
 
     task_scheduler.add_job(
         func=_generate_export_in_background,
-        args=[task_id, None, item_id, export_type, related_item_ids],
+        args=[
+            task_id,
+            None,
+            item_id,
+            export_type,
+            related_item_ids,
+            None,
+            item_immutable_ids,
+        ],
         job_id=f"export_{task_id}",
     )
 
